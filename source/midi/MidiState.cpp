@@ -2,6 +2,8 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <limits>
+
 namespace sunwave
 {
 
@@ -49,8 +51,16 @@ void MidiState::allNotesOff() noexcept
 
 void MidiState::process (const juce::MidiBuffer& midi) noexcept
 {
-    for (const auto metadata : midi)
+    process (midi, std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+}
+
+void MidiState::process (const juce::MidiBuffer& midi, int startSample, int endSample) noexcept
+{
+    for (auto it = midi.findNextSamplePosition (startSample); it != midi.cend(); ++it)
     {
+        const auto metadata = *it;
+        if (metadata.samplePosition >= endSample)
+            break;
         const auto msg = metadata.getMessage();
         if (msg.isNoteOn())
             noteOn (msg.getNoteNumber(), msg.getVelocity(), msg.getChannel());

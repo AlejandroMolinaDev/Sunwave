@@ -257,3 +257,11 @@ TEST_CASE ("Host transport and MIDI reach the UI snapshot", "[processor][transpo
     CHECK (ui.lastChannel.load() == 3);
     CHECK (ui.heldNotes.load() == 1);
 }
+
+TEST_CASE ("Parameter residues near the neutral values still give a bit-exact pass-through", "[processor][null]")
+{
+    // Simulates the FMA residue seen on arm64 (0 dB default stored as ~3.6e-7 dB).
+    CHECK (GainStage::dbToGain (3.576e-7f) == 1.0f);
+    CHECK (GainStage::dbToGain (-5.0e-4f) == 1.0f);
+    CHECK (GainStage::dbToGain (0.01f) > 1.0f);   // the smallest real step is not swallowed
+}

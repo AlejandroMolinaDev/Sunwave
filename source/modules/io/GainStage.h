@@ -16,9 +16,15 @@ public:
 
     void prepare (double sampleRate) noexcept { smoother.prepare (sampleRate, rampSeconds); }
 
+    /**
+     * Values within 0.001 dB of 0 are treated as exactly unity. Host/parameter maths can
+     * leave tiny residues (e.g. FMA contraction on arm64 turns the 0 dB default into
+     * 3.6e-7 dB), which would break the bit-exact pass-through. 0.001 dB is inaudible
+     * and far below the 0.01 dB parameter step.
+     */
     static float dbToGain (float db) noexcept
     {
-        return exactlyEqual (db, 0.0f) ? 1.0f : std::pow (10.0f, db / 20.0f);
+        return std::abs (db) < 1.0e-3f ? 1.0f : std::pow (10.0f, db / 20.0f);
     }
 
     void setTargetDb (float db) noexcept { smoother.setTarget (dbToGain (db)); }

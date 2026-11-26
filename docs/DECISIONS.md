@@ -91,3 +91,39 @@ tabulares) llega en la F7 junto con el diseño final.
 El limitador suave (techo −0.3 dBFS, apagable) no está asignado a ninguna fase en el SPEC.
 Se implementa en la **F2**, cuando WAVE ya puede subir el nivel. En la F1 está marcado con
 un TODO en `processChunk`.
+
+## D-016 — Paleta: "4 colores" que en realidad son 5 · F1 · aceptada
+El SPEC §11.1 dice "paleta de 4 colores", pero lista 5: fondo, superficie, acento, texto y
+secundario. `Theme.h` sigue la lista (5 colores más el rojo, que solo se usa para clip).
+Se interpreta que fondo y superficie son dos tonos del mismo color de base.
+
+## D-017 — Transporte por trozo, MIDI por trozo y PPQ del host en la UI · F1 · aceptada
+Hallazgos de la revisión de la F1:
+- **Por trozo:** cuando un bloque del host se parte, cada trozo recibe
+  `TransportState::atOffset()`, con `sampleOffset` y el inicio de compás recalculado, y la
+  PPQ queda bit-idéntica a la del bloque sin partir. Los eventos MIDI se consumen en el
+  trozo al que pertenecen. La precisión por muestra para ISLAND en modo MIDI se define en
+  la F5.
+- **Transporte detenido:** el DSP sigue con el reloj libre, pero la UI muestra la PPQ que
+  reporta el host (la posición del cursor), para que coincida con FL.
+- **Rampas de tempo:** la tolerancia de saltos suma *(muestras del bloque anterior ×
+  diferencia de tempo)* para no marcar saltos falsos. Los módulos de la F3 deben
+  **realinearse** en un salto, no reiniciarse.
+- **Número de compás:** se calcula con el compás actual, así que puede ser inexacto después
+  de un cambio de compás en la canción. Es solo de UI; se revisará en la F7.
+- `reset()` del procesador limpia la cadena, el mixer y el transporte (el wrapper VST3 lo
+  llama al detener el procesamiento).
+
+## D-018 — La latencia de cada módulo se conserva en el bypass · F1 · aceptada
+`ModuleSlot` retrasa su copia dry tantas muestras como la latencia del módulo. Con eso, el
+módulo apagado mantiene la misma latencia (D-004) y el crossfade de 30 ms no produce
+filtrado de peine. Los módulos con cola deben tener latencia 0, lo que se verifica con un
+assert.
+
+## D-019 — Valores neutros robustos (FMA en arm64) · F1 · aceptada
+En macOS arm64, clang fusiona `inicio + intervalo × k` en una operación FMA al ajustar un
+valor al paso del rango de JUCE. Así, el valor por defecto de 0 dB queda almacenado como
+≈3.6e-7 dB y rompe el pass-through bit-exacto. Este fallo apareció en el CI de macOS.
+**Decisión:** |dB| < 0.001 se trata como ganancia 1 exacta, y un mix a menos de 0.001 % de
+0 o de 100 se trata como 0 o 1 exactos. Las dos tolerancias son inaudibles y menores que el
+paso del control. Hay un test que simula ese residuo.

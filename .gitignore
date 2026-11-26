@@ -2,6 +2,8 @@ build/
 build-*/
 cmake-build-*/
 .cpm-cache/
+.tools/
+dist/
 renders/
 .vs/
 .vscode/

@@ -23,6 +23,9 @@ public:
     /** Consumes the block's MIDI events. */
     void process (const juce::MidiBuffer& midi) noexcept;
 
+    /** Consumes only the events with sample position in [startSample, endSample). */
+    void process (const juce::MidiBuffer& midi, int startSample, int endSample) noexcept;
+
     void noteOn (int note, int velocity, int channel) noexcept;
     void noteOff (int note) noexcept;
     void allNotesOff() noexcept;

@@ -17,6 +17,17 @@ namespace
         if (value > target.load (std::memory_order_relaxed))
             target.store (value, std::memory_order_relaxed);
     }
+
+    /** Percent -> 0..1, snapping residues within 0.001 % to exactly 0 or 1 (see GainStage::dbToGain). */
+    float mixFromPercent (float percent) noexcept
+    {
+        const float m = juce::jlimit (0.0f, 1.0f, percent * 0.01f);
+        if (m < 1.0e-5f)
+            return 0.0f;
+        if (m > 1.0f - 1.0e-5f)
+            return 1.0f;
+        return m;
+    }
 } // namespace
 
 SunwaveAudioProcessor::SunwaveAudioProcessor()
@@ -63,6 +74,16 @@ void SunwaveAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     ui.sampleRate.store (sampleRate);
 }
 
+void SunwaveAudioProcessor::reset()
+{
+    // Called by hosts when playback stops/restarts processing: clear delay lines and tails.
+    chain.reset();
+    mixer.reset();
+    transport.reset();
+    midiState.allNotesOff();
+    snapParameters();
+}
+
 double SunwaveAudioProcessor::getTailLengthSeconds() const
 {
     return chain.tailSeconds() * tailMargin;
@@ -72,14 +93,14 @@ void SunwaveAudioProcessor::snapParameters() noexcept
 {
     inputGain.snapToDb (paramRefs.inputGainDb->load());
     outputGain.snapToDb (paramRefs.outputGainDb->load());
-    mixer.snapMix (paramRefs.mixPercent->load() * 0.01f);
+    mixer.snapMix (mixFromPercent (paramRefs.mixPercent->load()));
 }
 
 void SunwaveAudioProcessor::updateParameterTargets() noexcept
 {
     inputGain.setTargetDb (paramRefs.inputGainDb->load());
     outputGain.setTargetDb (paramRefs.outputGainDb->load());
-    mixer.setTargetMix (paramRefs.mixPercent->load() * 0.01f);
+    mixer.setTargetMix (mixFromPercent (paramRefs.mixPercent->load()));
 }
 
 void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -97,15 +118,16 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     for (int c = juce::jmax (chans, numIn); c < buffer.getNumChannels(); ++c)
         buffer.clear (c, 0, numSamples);
 
-    midiState.process (midi);
-    midi.clear();
-
     const auto hostInfo = HostTimeInfo::fromPlayHead (getPlayHead());
     const auto& t = transport.update (hostInfo, numSamples);
     publishTransport (t);
 
     if (numSamples == 0 || chans == 0)
+    {
+        midiState.process (midi);
+        midi.clear();
         return;
+    }
 
     for (int c = 0; c < chans; ++c)
         storeMax (ui.inputPeak[static_cast<size_t> (c)], buffer.getMagnitude (c, 0, numSamples));
@@ -119,17 +141,15 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         for (int c = 0; c < chans; ++c)
             chunkPointers[static_cast<size_t> (c)] = buffer.getWritePointer (c, offset);
 
-        TransportState chunkTime = t;
-        if (offset > 0)
-        {
-            chunkTime.ppqStart = t.ppqAt (offset);
-            chunkTime.jumped = false;
-        }
+        const TransportState chunkTime = offset > 0 ? t.atOffset (offset) : t;
+        midiState.process (midi, offset, offset + len);   // events of this chunk only
 
         const AudioView io { chunkPointers.data(), chans, len };
         const ProcessContext ctx { chunkTime, midiState };
         processChunk (io, ctx);
     }
+
+    midi.clear();
 
     for (int c = 0; c < chans; ++c)
         storeMax (ui.outputPeak[static_cast<size_t> (c)], buffer.getMagnitude (c, 0, numSamples));
@@ -162,13 +182,15 @@ void SunwaveAudioProcessor::publishTransport (const TransportState& t) noexcept
 {
     ui.bpm.store (t.bpm, std::memory_order_relaxed);
     ui.ppq.store (t.ppqStart, std::memory_order_relaxed);
+    ui.hostPpq.store (t.hostPpq, std::memory_order_relaxed);
+    ui.hostPpqValid.store (t.hostPpqValid, std::memory_order_relaxed);
     ui.barStartPpq.store (t.barStartPpq, std::memory_order_relaxed);
     ui.playing.store (t.isPlaying, std::memory_order_relaxed);
     ui.hostSync.store (t.hostSync, std::memory_order_relaxed);
     ui.looping.store (t.looping, std::memory_order_relaxed);
     ui.timeSigNumerator.store (t.timeSigNumerator, std::memory_order_relaxed);
     ui.timeSigDenominator.store (t.timeSigDenominator, std::memory_order_relaxed);
-    if (t.jumped)
+    if (t.jumped && t.hostSync)   // playback start, loop restart or user jump
         ui.jumpCount.fetch_add (1, std::memory_order_relaxed);
 }
 

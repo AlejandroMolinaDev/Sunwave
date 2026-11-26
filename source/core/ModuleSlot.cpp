@@ -1,6 +1,7 @@
 #include "core/ModuleSlot.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstring>
 
@@ -24,6 +25,13 @@ void ModuleSlot::prepare (const ProcessSpec& spec)
 
     gainStep = static_cast<float> (1.0 / std::max (1.0, std::round (fadeSeconds * sampleRate)));
     module->prepare (spec);
+
+    // The bypass path must have the same latency as the module (constant latency, D-004).
+    latency = std::max (0, module->latencySamples());
+    // Tail modules are additive (out = in + wet); with latency the fade maths would not hold.
+    assert (! (module->hasTail() && latency > 0));
+    dryDelay.prepare (numChannels, latency);
+    dryDelay.setDelay (latency);
     reset();
 }
 
@@ -33,7 +41,19 @@ void ModuleSlot::reset() noexcept
     state = enabledTarget ? State::on : State::off;
     gain = enabledTarget ? 1.0f : 0.0f;
     tailSamplesLeft = 0;
+    dryDelay.reset();
     module->reset();
+}
+
+void ModuleSlot::delayDry (const AudioView& io, bool inPlace) noexcept
+{
+    const int n = std::min (io.numSamples, maxBlock);
+    const int chans = std::min (io.numChannels, numChannels);
+    for (int c = 0; c < chans; ++c)
+    {
+        float* dst = inPlace ? io.channel (c) : dryPointers[static_cast<size_t> (c)];
+        dryDelay.process (c, io.channel (c), dst, n);
+    }
 }
 
 void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexcept
@@ -58,10 +78,17 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
     }
 
     if (state == State::off)
-        return;                                   // real bypass
+    {
+        // Real bypass: the module is not called. Only its latency is kept.
+        if (latency > 0)
+            delayDry (io, true);
+        return;
+    }
 
     if (state == State::on)
     {
+        if (latency > 0)
+            delayDry (io, false);   // keep the dry line warm for a later switch-off
         module->process (io, ctx);
         return;
     }
@@ -69,8 +96,7 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
     // --- crossfade / tail path --------------------------------------------
     const int n = std::min (io.numSamples, maxBlock);
     const int chans = std::min (io.numChannels, numChannels);
-    for (int c = 0; c < chans; ++c)
-        std::memcpy (dryPointers[static_cast<size_t> (c)], io.channel (c), sizeof (float) * static_cast<size_t> (n));
+    delayDry (io, false);   // dry copy, aligned with the module's output
 
     const float direction = state == State::fadingIn ? gainStep : (state == State::fadingOut ? -gainStep : 0.0f);
     const float startGain = gain;

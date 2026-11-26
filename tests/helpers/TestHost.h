@@ -39,15 +39,36 @@ public:
         return info;
     }
 
-    /** Advances like a host would after a block of n samples (wrapping at the loop end). */
+    /**
+     * Advances like a host would after a block of n samples. As real hosts do, the
+     * position is derived from an absolute sample count (not accumulated per block),
+     * re-anchored when a test sets `ppq` directly or at a loop wrap.
+     */
     void advance (int n)
     {
         if (! playing)
             return;
-        ppq += n * bpm / 60.0 / sampleRate;
+        if (ppq != lastComputed)
+        {
+            anchorPpq = ppq;
+            samplesSinceAnchor = 0;
+        }
+        samplesSinceAnchor += n;
+        ppq = anchorPpq + static_cast<double> (samplesSinceAnchor) * bpm / 60.0 / sampleRate;
         if (looping && ppq >= loopEnd)
+        {
             ppq = loopStart + (ppq - loopEnd);
+            anchorPpq = ppq;
+            samplesSinceAnchor = 0;
+        }
+        lastComputed = ppq;
     }
+
+private:
+    double anchorPpq = 0.0, lastComputed = 0.0;
+    long long samplesSinceAnchor = 0;
+
+public:
 };
 
 /** Owns a processor and drives it like a host. */
@@ -72,6 +93,22 @@ struct TestHost
         const bool ok = proc->setBusesLayout (layout);
         jassert (ok);
         juce::ignoreUnused (ok);
+    }
+
+    /** Appends a test module to the chain (enabled) and re-prepares the processor. */
+    ModuleSlot& addModule (std::unique_ptr<Module> module)
+    {
+        auto& slot = proc->getChain().add (std::move (module));
+        slot.setEnabled (true);
+        prepare (sampleRate, blockSize);
+        return slot;
+    }
+
+    /** Processes buffer[start, start+len) in place (same block rules as process()). */
+    void processRange (juce::AudioBuffer<float>& buffer, int start, int len, const std::function<int()>& nextBlockSize = {})
+    {
+        juce::AudioBuffer<float> view (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, len);
+        process (view, nextBlockSize);
     }
 
     void prepare (double sr, int block)

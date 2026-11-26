@@ -1,5 +1,7 @@
 #include "core/Transport.h"
 
+#include "core/MathUtils.h"
+
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <algorithm>
@@ -41,13 +43,30 @@ HostTimeInfo HostTimeInfo::fromPlayHead (juce::AudioPlayHead* playHead) noexcept
 
 double TransportState::ppqAt (int index) const noexcept
 {
-    double p = ppqStart + static_cast<double> (index) * ppqPerSample;
+    double p = ppqStart + static_cast<double> (sampleOffset + index) * ppqPerSample;
     if (looping && ppqStart < loopEndPpq && p >= loopEndPpq)
     {
         const double len = loopEndPpq - loopStartPpq;
         p = loopStartPpq + std::fmod (p - loopEndPpq, len);
     }
     return p;
+}
+
+TransportState TransportState::atOffset (int offset) const noexcept
+{
+    TransportState s = *this;
+    s.sampleOffset += offset;
+    s.jumped = false;
+
+    const double p = s.ppqAt (0);
+    const double bpb = beatsPerBar();
+    if (p < barStartPpq || p >= barStartPpq + bpb)
+    {
+        // Crossed one or more bar lines (or wrapped at the loop end).
+        const double k = std::floor ((p - barStartPpq) / bpb + 1.0e-9);
+        s.barStartPpq = p >= barStartPpq ? barStartPpq + k * bpb : std::floor (p / bpb + 1.0e-9) * bpb;
+    }
+    return s;
 }
 
 void TransportTracker::prepare (double sampleRate) noexcept
@@ -60,6 +79,9 @@ void TransportTracker::reset() noexcept
 {
     st.ppqPerSample = st.bpm / 60.0 / st.sampleRate;
     st.jumped = true;
+    st.sampleOffset = 0;
+    lastPpqPerSample = st.ppqPerSample;
+    lastBlockSamples = 0;
     hasExpected = false;
     wasHostSync = false;
     reanchorFreeClock (st.ppqStart);
@@ -87,11 +109,17 @@ const TransportState& TransportTracker::update (const HostTimeInfo& info, int nu
 
     const bool hostPpqValid = info.ppq.has_value() && std::isfinite (*info.ppq);
     const bool useHost = info.isPlaying && hostPpqValid;
+    st.sampleOffset = 0;
+    st.hostPpqValid = hostPpqValid;
+    if (hostPpqValid)
+        st.hostPpq = *info.ppq;
 
     if (useHost)
     {
         const double ppq = *info.ppq;
-        const double tolerance = jumpToleranceSamples * st.ppqPerSample + 1.0e-9;
+        // The prediction used the previous tempo: allow for a tempo ramp between blocks.
+        const double tempoSlack = static_cast<double> (lastBlockSamples) * std::abs (st.ppqPerSample - lastPpqPerSample);
+        const double tolerance = jumpToleranceSamples * st.ppqPerSample + tempoSlack + 1.0e-9;
         st.jumped = ! hasExpected || ! wasHostSync || std::abs (ppq - expectedNextPpq) > tolerance;
         st.ppqStart = ppq;
         st.hostSync = true;
@@ -107,7 +135,7 @@ const TransportState& TransportTracker::update (const HostTimeInfo& info, int nu
         // Stopped (or no ppq): free-running clock continuing from the last position.
         if (wasHostSync || ! hasExpected)
             reanchorFreeClock (hasExpected ? expectedNextPpq : (hostPpqValid ? *info.ppq : 0.0));
-        else if (freePpqPerSample != st.ppqPerSample)
+        else if (! exactlyEqual (freePpqPerSample, st.ppqPerSample))
             reanchorFreeClock (freeOriginPpq + static_cast<double> (freeSamples) * freePpqPerSample);
 
         st.jumped = ! hasExpected || wasHostSync;
@@ -127,6 +155,8 @@ const TransportState& TransportTracker::update (const HostTimeInfo& info, int nu
         st.barStartPpq = std::floor (st.ppqStart / bpb + 1.0e-9) * bpb;
 
     expectedNextPpq = st.ppqAt (numSamples);
+    lastPpqPerSample = st.ppqPerSample;
+    lastBlockSamples = numSamples;
     hasExpected = true;
     wasHostSync = useHost;
     return st;

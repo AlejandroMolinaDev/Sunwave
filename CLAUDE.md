@@ -49,7 +49,8 @@ source/
   modules/<name>/     one folder per module (io/ in phase 1)
   ui/                 Theme.h (palettes, 8 px grid, type), LookAndFeel, components/
 tests/
-  unit/               Catch2 tests;  helpers/ TestHost, FakePlayHead, AllocGuard, SignalGen
+  unit/               Catch2 tests;  helpers/ TestHost, FakePlayHead, AllocGuard, SignalGen,
+                      TestModules (latent/inverting + PPQ tremolo, to test the chain)
   render/             SunwaveRender harness (+ input/ for owner WAVs)
 tools/ci/             validator download/build, packaging
 packaging/            LEEME files shipped inside artifacts
@@ -67,7 +68,10 @@ Tests link the plugin's shared-code static library (`Sunwave`); see `tests/CMake
   (partition-independent clock). Randomness = hash(seed, cycle index), no stateful RNG.
 - Smoothers advance per sample (block-size invariant) and settle bit-exactly on target.
 - Fast paths for exact 0/1 gains keep MIX 0 % / defaults bit-exact (tests rely on it).
-- Processor splits host blocks larger than the prepared size into chunks.
+- Processor splits host blocks larger than the prepared size into chunks; each chunk gets
+  `TransportState::atOffset()` and only its own MIDI events.
+- `ModuleSlot` keeps the module's latency on the bypass/crossfade path (constant latency).
+- UI shows the host-reported PPQ when stopped; the DSP uses the free-running clock.
 - No static mutable state, no allocation/locks/logging in processBlock
   (`AllocGuard` test counts operator new + glibc malloc).
 

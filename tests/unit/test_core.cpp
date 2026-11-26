@@ -275,3 +275,69 @@ TEST_CASE ("ModuleSlot: tails keep ringing after switching off", "[core][slot][t
     CHECK (std::abs (out[1999]) < 1e-9f);
     CHECK (slot.getState() == ModuleSlot::State::off);   // ...and then the module really stopped
 }
+
+TEST_CASE ("ModuleSlot: re-enabling during the fade-out resumes from the current gain", "[core][slot]")
+{
+    auto* mod = new InvertModule();
+    ModuleSlot slot { std::unique_ptr<Module> (mod) };
+    slot.setEnabled (true);
+    slot.prepare ({ 48000.0, 64, 1 });
+    SlotRig rig;
+    std::vector<float> out;
+    rig.run (slot, 0.5f, out, 2);
+    slot.setEnabled (false);
+    rig.run (slot, 0.5f, out, 10);          // 640 of 1440 samples into the fade-out
+    REQUIRE (slot.getState() == ModuleSlot::State::fadingOut);
+    slot.setEnabled (true);
+    rig.run (slot, 0.5f, out, 30);
+    CHECK (slot.getState() == ModuleSlot::State::on);
+
+    float maxStep = 0.0f;
+    for (size_t i = 1; i < out.size(); ++i)
+        maxStep = std::max (maxStep, std::abs (out[i] - out[i - 1]));
+    CHECK (maxStep < 1.0f / 1000.0f);       // direction change without a jump
+    CHECK (out.back() == -0.5f);
+}
+
+TEST_CASE ("ModuleSlot: re-enabling during the tail keeps the module running", "[core][slot][tail]")
+{
+    auto* mod = new EchoModule();
+    ModuleSlot slot { std::unique_ptr<Module> (mod) };
+    slot.setEnabled (true);
+    slot.prepare ({ 48000.0, 64, 1 });
+    SlotRig rig;
+    std::vector<float> out;
+    slot.setEnabled (false);
+    rig.run (slot, 0.0f, out, 30);          // fade-out done -> tail
+    REQUIRE (slot.getState() == ModuleSlot::State::tail);
+    const int calls = mod->calls;
+    slot.setEnabled (true);
+    rig.run (slot, 0.0f, out, 30);
+    CHECK (slot.getState() == ModuleSlot::State::on);
+    CHECK (mod->calls == calls + 30);        // never reset or skipped
+}
+
+TEST_CASE ("ModuleSlot: stereo bypass keeps a latent module's delay on both channels", "[core][slot][latency]")
+{
+    struct Latent final : Module
+    {
+        void prepare (const ProcessSpec&) override {}
+        void reset() noexcept override {}
+        void process (const AudioView&, const ProcessContext&) noexcept override {}
+        int latencySamples() const noexcept override { return 5; }
+    };
+    ModuleSlot slot { std::make_unique<Latent>() };
+    slot.prepare ({ 48000.0, 64, 2 });       // off
+    TransportState transport;
+    MidiState midi;
+    const ProcessContext ctx { transport, midi };
+    std::vector<float> l (64, 0.0f), r (64, 0.0f);
+    l[0] = 1.0f;
+    r[3] = 2.0f;
+    std::array<float*, 2> ptrs { l.data(), r.data() };
+    slot.process ({ ptrs.data(), 2, 64 }, ctx);
+    CHECK (l[5] == 1.0f);
+    CHECK (r[8] == 2.0f);
+    CHECK (l[0] == 0.0f);
+    CHECK (r[3] == 0.0f);
+}

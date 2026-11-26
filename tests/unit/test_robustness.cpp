@@ -2,6 +2,7 @@
 // sanitising, no denormals after long silence, parallel instances.
 #include "helpers/AllocGuard.h"
 #include "helpers/TestHost.h"
+#include "helpers/TestModules.h"
 #include "params/ParamIDs.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,16 +17,23 @@ namespace id = sunwave::params::id;
 
 TEST_CASE ("Allocation counter detects allocations (sanity check of the guard)", "[robustness][realtime]")
 {
+    // Results are published through an atomic so the optimiser cannot elide the
+    // allocations (clang removes unused new/delete pairs).
+    static std::atomic<void*> sink { nullptr };
     ScopedAllocCounter counter;
     auto* p = new int (3);
+    sink.store (p);
     std::vector<float> v (100);
+    sink.store (v.data());
+    sink.store (nullptr);
     delete p;
     CHECK (counter.allocations() >= 2);
     if (AllocStats::mallocIsTracked())
     {
         const long before = counter.allocations();
-        void* volatile m = std::malloc (64);   // volatile: the compiler may elide unused malloc/free pairs
-        std::free (m);
+        void* m = std::malloc (64);
+        sink.store (m);   // keep the compiler from eliding the malloc/free pair
+        std::free (sink.exchange (nullptr));
         CHECK (counter.allocations() == before + 1);
     }
 }
@@ -145,4 +153,34 @@ TEST_CASE ("Parallel instances are independent (no shared mutable state)", "[rob
 
     for (size_t i = 0; i < 8; ++i)
         CHECK (bitIdentical (results[i], reference[i]));
+}
+
+TEST_CASE ("No allocations with oversized blocks, mono>stereo and a module switching", "[robustness][realtime]")
+{
+    for (int numIn : { 1, 2 })
+    {
+        CAPTURE (numIn);
+        TestHost host (numIn, 2, 48000.0, 512);
+        auto& slot = host.addModule (std::make_unique<LatencyInvertModule> (37));
+        host.setParam (id::mix, 70.0f);
+
+        auto buffer = makeTestSignal (2, 2048);   // 4x the prepared block size -> chunking
+        juce::MidiBuffer midi;
+        midi.ensureSize (1024);
+        host.proc->processBlock (buffer, midi);   // warm-up
+
+        long allocations = 0;
+        {
+            ScopedAllocCounter counter;
+            for (int i = 0; i < 100; ++i)
+            {
+                slot.setEnabled ((i / 10) % 2 == 0);   // fades in/out inside the measured region
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60 + (i % 12), static_cast<juce::uint8> (90)), 700);
+                midi.addEvent (juce::MidiMessage::noteOff (1, 60 + (i % 12)), 1900);
+                host.proc->processBlock (buffer, midi);
+            }
+            allocations = counter.allocations();
+        }
+        CHECK (allocations == 0);
+    }
 }

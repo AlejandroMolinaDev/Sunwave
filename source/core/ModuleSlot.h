@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/DryDelay.h"
 #include "core/Module.h"
 
 #include <memory>
@@ -13,7 +14,9 @@ namespace sunwave
  *  - switching on/off crossfades over 30 ms (no clicks);
  *  - when fully off, the module is not called at all (real bypass, ~0 CPU);
  *  - modules with tails keep ringing after being switched off: their input is
- *    faded out but their output continues until the tail time has elapsed.
+ *    faded out but their output continues until the tail time has elapsed;
+ *  - the module's latency is kept on the bypass path, so the chain latency
+ *    never changes (the dry copy used for the crossfade is delayed too).
  */
 class ModuleSlot
 {
@@ -35,11 +38,15 @@ public:
     [[nodiscard]] State getState() const noexcept { return state; }
     [[nodiscard]] bool isProcessing() const noexcept { return state != State::off; }
     [[nodiscard]] Module& getModule() noexcept { return *module; }
-    [[nodiscard]] int latencySamples() const noexcept { return module->latencySamples(); }
+    [[nodiscard]] int latencySamples() const noexcept { return latency; }
     [[nodiscard]] double tailSeconds() const noexcept { return module->tailSeconds(); }
 
 private:
+    void delayDry (const AudioView& io, bool inPlace) noexcept;
+
     std::unique_ptr<Module> module;
+    DryDelay dryDelay;
+    int latency = 0;
     std::vector<float> dryStorage;
     std::vector<float*> dryPointers;
     int maxBlock = 0, numChannels = 0;

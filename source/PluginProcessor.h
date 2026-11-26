@@ -20,7 +20,9 @@ namespace sunwave
 struct UiSnapshot
 {
     std::atomic<double> bpm { 120.0 };
-    std::atomic<double> ppq { 0.0 };
+    std::atomic<double> ppq { 0.0 };            // DSP position (free-running when stopped)
+    std::atomic<double> hostPpq { 0.0 };        // position reported by the host (cursor when stopped)
+    std::atomic<bool> hostPpqValid { false };
     std::atomic<double> barStartPpq { 0.0 };
     std::atomic<bool> playing { false };
     std::atomic<bool> hostSync { false };
@@ -54,6 +56,7 @@ public:
     // --- juce::AudioProcessor ------------------------------------------
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    void reset() override;
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
@@ -81,6 +84,9 @@ public:
     static constexpr double tailMargin = 1.5;   // SPEC 12: real tail x 1.5
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
+
+    /** The effect chain. Tests may append modules here before prepareToPlay(). */
+    SignalChain& getChain() noexcept { return chain; }
     UiSnapshot& getUiSnapshot() noexcept { return ui; }
 
     /** Plugin format actually loaded by the host ("VST3", "AU", "CLAP", "Standalone"). */

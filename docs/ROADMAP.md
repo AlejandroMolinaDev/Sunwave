@@ -22,9 +22,13 @@
 - UI mínima: tema Sand, sliders con unidades, medidores, panel del host (BPM, compás,
   PPQ, loop y saltos, última nota MIDI, audio y latencia) y pie con descripción contextual.
   Redimensionable de 75 a 200 %.
-- Tests: 35 casos (layouts, null, ganancias, suavizado, latencia, bloques variables,
-  sample rate, transporte, MIDI, estado, NaN, 10 minutos de silencio, cero alocaciones,
-  instancias en paralelo, ModuleSlot y editor).
+- Tests: 54 casos (layouts, null y latencia con un módulo de prueba latente e inversor,
+  alineación dry/wet, latencia constante en bypass, automatización bit-idéntica con
+  cualquier partición de bloques, sincronía por PPQ, transporte (loops, saltos, rampas de
+  tempo, reloj libre), MIDI por trozo, estado, `reset()`, NaN, 10 minutos de silencio, cero
+  alocaciones (también al partir bloques y en mono→estéreo), instancias en paralelo,
+  ModuleSlot y editor). Una prueba de mutación confirmó que los tests de null y de
+  alineación fallan si se rompe la alineación.
 - Harness de render con entradas sintéticas (pluck, keys, pad, lead, acordes) más los WAV
   propios.
 - CI: Linux, Windows y macOS universal, con pluginval 10, clap-validator, el validador

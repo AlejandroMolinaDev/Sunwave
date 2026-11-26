@@ -71,7 +71,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .tools/vst3validator
-          key: vst3validator-${{ runner.os }}-${{ env.VST3_SDK_TAG }}
+          key: vst3validator-${{ runner.os }}-${{ env.VST3_SDK_TAG }}-${{ hashFiles('tools/ci/build_vst3_validator.sh') }}
 
       # ---------------------------------------------------------------- build
       - name: Configure
@@ -132,8 +132,12 @@ jobs:
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R "$ARTEFACTS/AU/Sunwave.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar 2>/dev/null || true
-          sleep 2
-          auval -a | grep -i sunwave
+          # The component registry refreshes asynchronously: retry for up to ~30 s.
+          for i in $(seq 1 15); do
+            if auval -a 2>/dev/null | grep -qi "Snwv"; then break; fi
+            sleep 2
+          done
+          auval -a | grep -i "Snwv\|sunwave"
           auval -strict -v aumf Snwv SwAu
           "$PLUGINVAL" --strictness-level 10 --validate-in-process --timeout-ms 600000 \
             --output-dir build/pluginval-au --validate ~/Library/Audio/Plug-Ins/Components/Sunwave.component

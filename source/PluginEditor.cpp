@@ -14,11 +14,13 @@ namespace
 
     juce::String fromUtf8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 
-    /** Finds the first tooltip in the hierarchy under the mouse. */
-    juce::String tooltipUnderMouse()
+    /** Finds the first tooltip under the mouse, only inside `root` (other instances are ignored). */
+    juce::String tooltipUnderMouse (const juce::Component& root)
     {
         auto* c = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
-        for (; c != nullptr; c = c->getParentComponent())
+        if (c == nullptr || ! (c == &root || root.isParentOf (c)))
+            return {};
+        for (; c != nullptr && c != root.getParentComponent(); c = c->getParentComponent())
             if (auto* client = dynamic_cast<juce::TooltipClient*> (c))
                 if (const auto tip = client->getTooltip(); tip.isNotEmpty())
                     return tip;
@@ -150,6 +152,9 @@ void SunwaveEditor::Content::paint (juce::Graphics& g)
 
 void SunwaveEditor::timerCallback()
 {
+    const int channels = processor.getTotalNumOutputChannels();
+    inputMeter.setNumChannels (channels);
+    outputMeter.setNumChannels (channels);
     inputMeter.tick();
     outputMeter.tick();
     updateHostInfo();
@@ -158,7 +163,7 @@ void SunwaveEditor::timerCallback()
 
 void SunwaveEditor::updateFooter()
 {
-    auto text = tooltipUnderMouse();
+    auto text = tooltipUnderMouse (*this);
     if (text.isEmpty())
         text = idleFooterText;
     if (text != footerText)
@@ -180,13 +185,14 @@ void SunwaveEditor::updateHostInfo()
 {
     const auto& s = processor.getUiSnapshot();
     const double bpm = s.bpm.load();
-    const double ppq = s.ppq.load();
-    const double barStart = s.barStartPpq.load();
+    const bool playing = s.playing.load();
+    const bool hostPpqValid = s.hostPpqValid.load();
+    // While stopped show where the host cursor is (the DSP keeps a free-running clock).
+    const double ppq = playing || ! hostPpqValid ? s.ppq.load() : s.hostPpq.load();
     const int num = s.timeSigNumerator.load();
     const int den = s.timeSigDenominator.load();
     const double beatsPerBar = num * 4.0 / juce::jmax (1, den);
-    const bool playing = s.playing.load();
-    const bool hostSync = s.hostSync.load();
+    const double barStart = playing ? s.barStartPpq.load() : std::floor (ppq / beatsPerBar + 1.0e-9) * beatsPerBar;
 
     const auto bar = static_cast<long long> (std::floor (barStart / beatsPerBar + 1.0e-6)) + 1;
     const double beatInBar = (ppq - barStart) * den / 4.0 + 1.0;
@@ -195,7 +201,7 @@ void SunwaveEditor::updateHostInfo()
     rows.push_back ({ "Sync", juce::String (bpm, 2) + " BPM   " + juce::String (num) + "/" + juce::String (den) });
     rows.push_back ({ "Transporte",
                       playing ? fromUtf8 ("Reproduciendo (PPQ del host)")
-                              : fromUtf8 (hostSync ? "Detenido" : "Detenido (reloj interno)"),
+                              : fromUtf8 (hostPpqValid ? "Detenido (posici\xc3\xb3n del cursor)" : "Detenido (sin posici\xc3\xb3n del host)"),
                       playing });
     rows.push_back ({ fromUtf8 ("Posici\xc3\xb3n"),
                       fromUtf8 ("comp\xc3\xa1s ") + juce::String (bar) + "   tiempo " + juce::String (beatInBar, 2) });

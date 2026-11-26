@@ -22,7 +22,7 @@ cualquier problema (con la versión de FL y el sistema).
    como efecto, en VST3 y en CLAP.
 
 ### 1. Carga y audio
-- [ ] En el **Mixer**, en el canal de un synth (FLEX, Sytrus, Serum, Vital...), carga
+- [ ] En el **Mixer**, en el canal de un synth (cualquiera: uno nativo de FL o uno de terceros), carga
       **Sunwave (VST3)** en un slot. La ventana se abre con el tema arena y la cabecera
       dice `VST3`.
 - [ ] Repite con **Sunwave (CLAP)** en otro proyecto. La cabecera dice `CLAP`.
@@ -39,10 +39,12 @@ cualquier problema (con la versión de FL y el sistema).
       **compás** y el **tiempo** avanzan igual que en FL, y el PPQ crece.
 - [ ] Cambia el tempo (por ejemplo a 120): la lectura cambia al instante.
 - [ ] **Loop de patrón:** en modo Pattern, cuando el patrón vuelve al inicio, el compás
-      vuelve a 1 y el contador de **saltos** sube 1 por vuelta.
+      vuelve a 1 y el contador de **saltos** sube 1 por vuelta. (También sube 1 cada vez
+      que das Play: el inicio de la reproducción cuenta como salto.)
 - [ ] **Salto:** haz clic en otra posición de la playlist mientras suena. La posición
       salta y el contador de saltos sube.
-- [ ] Con el transporte detenido dice `Detenido (reloj interno)` y no se cuelga.
+- [ ] Con el transporte detenido dice `Detenido (posición del cursor)` y la posición
+      muestra dónde está el cursor de FL (no avanza sola).
 - [ ] Cambia el compás a 3/4: la lectura muestra `3/4` y el compás avanza cada 3 tiempos.
 
 ### 3. MIDI hacia el efecto (MIDI Out + port)
