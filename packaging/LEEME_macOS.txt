@@ -1,0 +1,21 @@
+SUNWAVE - build de desarrollo para macOS (Universal: Apple Silicon + Intel)
+===========================================================================
+
+1) Abre el .zip que esta junto a este archivo (doble clic) para obtener el plugin.
+
+2) Copia el plugin a su carpeta:
+   - VST3:  Sunwave.vst3       -> ~/Library/Audio/Plug-Ins/VST3/
+   - AU:    Sunwave.component  -> ~/Library/Audio/Plug-Ins/Components/
+   - CLAP:  Sunwave.clap       -> ~/Library/Audio/Plug-Ins/CLAP/
+   - Standalone: Sunwave.app   -> /Applications (opcional)
+
+3) El build esta firmado "ad-hoc" (sin certificado de Apple). macOS marca los
+   archivos descargados como "en cuarentena". Quitale la marca en Terminal:
+
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Sunwave.vst3
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/Sunwave.component
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Sunwave.clap
+
+4) Abre FL Studio y vuelve a escanear los plugins.
+
+Guia de prueba paso a paso: docs/TESTING_FL.md en el repositorio.

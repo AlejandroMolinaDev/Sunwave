@@ -1,0 +1,47 @@
+#include "core/SignalChain.h"
+
+namespace sunwave
+{
+
+ModuleSlot& SignalChain::add (std::unique_ptr<Module> module)
+{
+    slots.push_back (std::make_unique<ModuleSlot> (std::move (module)));
+    return *slots.back();
+}
+
+void SignalChain::prepare (const ProcessSpec& spec)
+{
+    for (auto& s : slots)
+        s->prepare (spec);
+}
+
+void SignalChain::reset() noexcept
+{
+    for (auto& s : slots)
+        s->reset();
+}
+
+void SignalChain::process (const AudioView& io, const ProcessContext& ctx) noexcept
+{
+    for (auto& s : slots)
+        s->process (io, ctx);
+}
+
+int SignalChain::latencySamples() const noexcept
+{
+    int total = 0;
+    for (const auto& s : slots)
+        total += s->latencySamples();
+    return total;
+}
+
+double SignalChain::tailSeconds() const noexcept
+{
+    // Serial chain: tails add up (an echo feeding a reverb rings for both).
+    double total = 0.0;
+    for (const auto& s : slots)
+        total += s->tailSeconds();
+    return total;
+}
+
+} // namespace sunwave

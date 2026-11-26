@@ -1,0 +1,60 @@
+#pragma once
+
+#include "core/Transport.h"
+
+namespace sunwave
+{
+
+class MidiState;
+
+/** Non-owning view of a multichannel block (channel pointers + sizes). */
+struct AudioView
+{
+    float* const* channels = nullptr;
+    int numChannels = 0;
+    int numSamples = 0;
+
+    [[nodiscard]] float* channel (int c) const noexcept { return channels[c]; }
+};
+
+/** Everything a module may read during one block besides its own parameters. */
+struct ProcessContext
+{
+    const TransportState& transport;
+    const MidiState& midi;
+};
+
+struct ProcessSpec
+{
+    double sampleRate = 48000.0;
+    int maxBlockSize = 512;
+    int numChannels = 2;
+};
+
+/**
+ * Common interface of every effect stage of the chain (WAVE, ISLAND, BREEZE...).
+ *
+ * Contract:
+ *  - prepare() may allocate; everything else is real-time safe (no allocation,
+ *    locks, I/O or exceptions).
+ *  - process() works in place and must not change the signal level when the
+ *    module's own mix is 0 (so the global null tests stay exact).
+ *  - Modules with tails (hasTail() == true) must be "additive": output = input
+ *    + wet. ModuleSlot relies on that to let the tail ring out after bypass.
+ *  - Virtual calls happen once per block, never per sample.
+ */
+class Module
+{
+public:
+    virtual ~Module() = default;
+
+    virtual void prepare (const ProcessSpec& spec) = 0;
+    virtual void reset() noexcept = 0;
+    virtual void process (const AudioView& io, const ProcessContext& ctx) noexcept = 0;
+
+    [[nodiscard]] virtual int latencySamples() const noexcept { return 0; }
+    [[nodiscard]] virtual double tailSeconds() const noexcept { return 0.0; }
+    [[nodiscard]] virtual bool hasTail() const noexcept { return false; }
+};
+
+} // namespace sunwave

@@ -1,0 +1,73 @@
+# Pruebas manuales en FL Studio
+
+Checklist del dueño. Cada fase añade su sección. Marca `[x]` lo que funcione y anota
+cualquier problema (con la versión de FL y el sistema).
+
+---
+
+## Fase 1: fundaciones
+
+### 0. Descargar e instalar
+1. En GitHub abre el repo → pestaña **Actions** → el último run verde de **CI** en la rama
+   `claude/new-session-drnxte`.
+2. Abajo, en **Artifacts**, descarga:
+   - Windows: `Sunwave-Windows-VST3` y `Sunwave-Windows-CLAP`
+   - Mac: `Sunwave-macOS-VST3`, `Sunwave-macOS-CLAP` y `Sunwave-macOS-AU`
+3. Descomprime y copia los plugins a sus carpetas:
+   - Windows: `Sunwave.vst3` va en `C:\Program Files\Common Files\VST3\` y
+     `Sunwave.clap` en `C:\Program Files\Common Files\CLAP\`.
+   - Mac: sigue el `LEEME.txt`. Hay que descomprimir el `.zip` interior y quitar la
+     cuarentena con `xattr -dr com.apple.quarantine <plugin>`.
+4. En FL: **Options → Manage plugins → Find installed plugins**. Sunwave debe aparecer
+   como efecto, en VST3 y en CLAP.
+
+### 1. Carga y audio
+- [ ] En el **Mixer**, en el canal de un synth (FLEX, Sytrus, Serum, Vital...), carga
+      **Sunwave (VST3)** en un slot. La ventana se abre con el tema arena y la cabecera
+      dice `VST3`.
+- [ ] Repite con **Sunwave (CLAP)** en otro proyecto. La cabecera dice `CLAP`.
+- [ ] Con los valores por defecto (Input 0 dB, Mix 100 %, Output 0 dB) el sonido es
+      idéntico al del plugin apagado.
+- [ ] Mueve **INPUT** y **OUTPUT**: el volumen cambia sin clicks. Doble clic devuelve el
+      valor a 0 dB.
+- [ ] Los medidores IN y OUT se mueven. La marca roja aparece solo si la señal pasa de 0 dBFS.
+- [ ] Pasa el mouse sobre cada control: el pie de la ventana muestra la descripción en español.
+
+### 2. Sincronía (panel derecho)
+- [ ] Con el proyecto a **94 BPM**, SYNC muestra `94.00 BPM 4/4`.
+- [ ] Al reproducir: `Transporte = Reproduciendo (PPQ del host)` con el punto coral, el
+      **compás** y el **tiempo** avanzan igual que en FL, y el PPQ crece.
+- [ ] Cambia el tempo (por ejemplo a 120): la lectura cambia al instante.
+- [ ] **Loop de patrón:** en modo Pattern, cuando el patrón vuelve al inicio, el compás
+      vuelve a 1 y el contador de **saltos** sube 1 por vuelta.
+- [ ] **Salto:** haz clic en otra posición de la playlist mientras suena. La posición
+      salta y el contador de saltos sube.
+- [ ] Con el transporte detenido dice `Detenido (reloj interno)` y no se cuelga.
+- [ ] Cambia el compás a 3/4: la lectura muestra `3/4` y el compás avanza cada 3 tiempos.
+
+### 3. MIDI hacia el efecto (MIDI Out + port)
+1. Agrega un canal **MIDI Out** al Channel Rack y ponle **Port = 1**.
+2. En la ventana de Sunwave, abre el menú del wrapper de FL (icono de engranaje / "Plugin
+   options") → **Settings** → **MIDI → Input port = 1**.
+3. Toca notas en el piano roll del canal MIDI Out.
+- [ ] VST3: **Última nota** muestra el nombre (por ejemplo `C5 (60)`), la velocidad y el
+      canal. "sostenidas" sube y baja al tocar y soltar.
+- [ ] CLAP: lo mismo. Si no llega MIDI por CLAP, anótalo: es un dato importante para la F5.
+
+### 4. Buffers, sample rate y DPI
+- [ ] En **Options → Audio settings**, cambia el tamaño de buffer (por ejemplo de 256 a
+      1024) y el sample rate (44.1 → 48 → 96 kHz). El audio sigue bien y "Audio" muestra
+      los valores nuevos.
+- [ ] Redimensiona la ventana arrastrando la esquina: escala de 75 a 200 %, siempre nítida.
+      Cierra y reabre: conserva el tamaño.
+- [ ] Windows con escalado de pantalla al 150 %: la ventana se ve nítida y del tamaño correcto.
+
+### 5. Estado y export
+- [ ] Ajusta Input −3 dB y Mix 50 %, guarda el `.flp`, ciérralo y reábrelo. Los valores
+      se conservan.
+- [ ] Automatiza **Mix** en la playlist: el slider se mueve solo y no hay clicks.
+- [ ] Exporta a WAV: no hay errores y el resultado suena igual que en vivo.
+- [ ] Carga 10 instancias en canales distintos: todo funciona.
+
+Anota cualquier fallo con capturas. Lo más importante de esta fase es que **BPM, posición,
+loops y la última nota MIDI** coincidan con lo que hace FL.

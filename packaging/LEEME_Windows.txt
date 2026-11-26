@@ -1,0 +1,15 @@
+SUNWAVE - build de desarrollo para Windows (x64)
+================================================
+
+Instalacion (FL Studio u otro DAW):
+  - VST3:  copia la carpeta "Sunwave.vst3" completa en
+           C:\Program Files\Common Files\VST3\
+  - CLAP:  copia "Sunwave.clap" en
+           C:\Program Files\Common Files\CLAP\
+  - Standalone: ejecuta Sunwave.exe directamente (no hace falta instalar).
+
+En FL Studio: Options > Manage plugins > Find more plugins (o "Find installed plugins").
+Sunwave aparece como efecto. Usalo en un slot del Mixer.
+
+No necesita el redistribuible de Visual C++ (runtime estatico).
+Guia de prueba paso a paso: docs/TESTING_FL.md en el repositorio.

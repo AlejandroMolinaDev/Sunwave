@@ -1,0 +1,12 @@
+build/
+build-*/
+cmake-build-*/
+.cpm-cache/
+renders/
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+tests/render/input/*
+!tests/render/input/README.md

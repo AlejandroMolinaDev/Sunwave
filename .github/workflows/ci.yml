@@ -1,0 +1,189 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
+  PLUGINVAL_VERSION: v1.0.4
+  CLAP_VALIDATOR_VERSION: 0.3.2
+  VST3_SDK_TAG: v3.8.0_build_66
+  ARTEFACTS: build/Sunwave_artefacts/Release
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------------------------------------------------------------- toolchain
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build xvfb libasound2-dev libjack-jackd2-dev \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew list ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Ninja (Windows)
+        if: runner.os == 'Windows'
+        run: command -v ninja || choco install ninja -y --no-progress
+
+      - name: Cache dependencies (CPM)
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: cpm-${{ runner.os }}-${{ hashFiles('cmake/SunwaveDeps.cmake') }}
+
+      - name: Cache VST3 validator
+        id: vst3val
+        uses: actions/cache@v4
+        with:
+          path: .tools/vst3validator
+          key: vst3validator-${{ runner.os }}-${{ env.VST3_SDK_TAG }}
+
+      # ---------------------------------------------------------------- build
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: macOS ad-hoc signing
+        if: runner.os == 'macOS'
+        run: |
+          for b in "$ARTEFACTS"/VST3/Sunwave.vst3 "$ARTEFACTS"/AU/Sunwave.component \
+                   "$ARTEFACTS"/CLAP/Sunwave.clap "$ARTEFACTS"/Standalone/Sunwave.app; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --deep --strict "$b"
+          done
+          lipo -info "$ARTEFACTS/VST3/Sunwave.vst3/Contents/MacOS/Sunwave"
+
+      # ---------------------------------------------------------------- tests
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Render harness
+        if: runner.os == 'Linux'
+        run: ./build/tests/SunwaveRender build/renders tests/render/input
+
+      # ---------------------------------------------------------------- validation
+      - name: Get validators
+        run: tools/ci/get_validators.sh .tools >> "$GITHUB_ENV"
+
+      - name: Build VST3 validator
+        if: steps.vst3val.outputs.cache-hit != 'true'
+        run: tools/ci/build_vst3_validator.sh .tools/vst3validator
+
+      - name: VST3 validator (Steinberg)
+        run: |
+          V=$(ls .tools/vst3validator/validator* | head -n 1)
+          "$V" "$ARTEFACTS/VST3/Sunwave.vst3"
+
+      - name: pluginval VST3 (strictness 10)
+        run: |
+          RUNNER=""
+          if [ "$RUNNER_OS" = "Linux" ]; then RUNNER="xvfb-run -a"; fi
+          $RUNNER "$PLUGINVAL" --strictness-level 10 --validate-in-process --timeout-ms 600000 \
+            --output-dir build/pluginval --validate "$ARTEFACTS/VST3/Sunwave.vst3"
+
+      - name: clap-validator
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a "$CLAP_VALIDATOR" validate "$ARTEFACTS/CLAP/Sunwave.clap"
+          else
+            "$CLAP_VALIDATOR" validate "$ARTEFACTS/CLAP/Sunwave.clap"
+          fi
+
+      - name: auval + pluginval AU (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$ARTEFACTS/AU/Sunwave.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -a | grep -i sunwave
+          auval -strict -v aumf Snwv SwAu
+          "$PLUGINVAL" --strictness-level 10 --validate-in-process --timeout-ms 600000 \
+            --output-dir build/pluginval-au --validate ~/Library/Audio/Plug-Ins/Components/Sunwave.component
+
+      # ---------------------------------------------------------------- artifacts
+      - name: Package
+        if: runner.os != 'Linux'
+        run: tools/ci/package.sh "${{ matrix.name }}" "$ARTEFACTS"
+
+      - name: Upload VST3
+        if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunwave-${{ matrix.name }}-VST3
+          path: dist/Sunwave-${{ matrix.name }}-VST3
+
+      - name: Upload CLAP
+        if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunwave-${{ matrix.name }}-CLAP
+          path: dist/Sunwave-${{ matrix.name }}-CLAP
+
+      - name: Upload AU
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunwave-macOS-AU
+          path: dist/Sunwave-macOS-AU
+
+      - name: Upload Standalone
+        if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunwave-${{ matrix.name }}-Standalone
+          path: dist/Sunwave-${{ matrix.name }}-Standalone
+
+      - name: Upload renders
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunwave-renders
+          path: build/renders
+
+      - name: Upload validator logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validator-logs-${{ matrix.name }}
+          path: |
+            build/pluginval
+            build/pluginval-au
+          if-no-files-found: ignore
