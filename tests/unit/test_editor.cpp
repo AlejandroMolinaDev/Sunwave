@@ -24,6 +24,7 @@ TEST_CASE ("Editor opens, scales 75-200 % with fixed aspect and closes", "[ui]")
         editor->paintEntireComponent (g, true);
     }
 
+    host.proc->editorBeingDeleted (editor.get());   // what every plugin wrapper does before deleting
     editor.reset();
     SUCCEED();
 }
