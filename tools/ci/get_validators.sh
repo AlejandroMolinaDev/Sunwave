@@ -8,6 +8,17 @@ CLAP_VALIDATOR_VERSION="${CLAP_VALIDATOR_VERSION:-0.3.2}"
 OUT="${1:-.tools}"
 mkdir -p "$OUT/pluginval" "$OUT/clap-validator"
 
+# Extract a .zip with unzip when available, else Python's zipfile module
+# (recent windows-latest images no longer ship unzip in Git Bash).
+extract_zip() {
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -oq "$1" -d "$2"
+    else
+        PY="$(command -v python3 || command -v python)"
+        "$PY" -m zipfile -e "$1" "$2"
+    fi
+}
+
 case "$(uname -s)" in
     Linux*)  PV_ZIP=pluginval_Linux.zip;   CV_PKG="clap-validator-$CLAP_VALIDATOR_VERSION-ubuntu-18.04.tar.gz" ;;
     Darwin*) PV_ZIP=pluginval_macOS.zip;   CV_PKG="clap-validator-$CLAP_VALIDATOR_VERSION-macos-universal.tar.gz" ;;
@@ -15,11 +26,11 @@ case "$(uname -s)" in
 esac
 
 curl -fsSL -o "$OUT/pv.zip" "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_VERSION/$PV_ZIP"
-unzip -oq "$OUT/pv.zip" -d "$OUT/pluginval"
+extract_zip "$OUT/pv.zip" "$OUT/pluginval"
 
 curl -fsSL -o "$OUT/$CV_PKG" "https://github.com/free-audio/clap-validator/releases/download/$CLAP_VALIDATOR_VERSION/$CV_PKG"
 case "$CV_PKG" in
-    *.zip) unzip -oq "$OUT/$CV_PKG" -d "$OUT/clap-validator" ;;
+    *.zip) extract_zip "$OUT/$CV_PKG" "$OUT/clap-validator" ;;
     *)     tar xzf "$OUT/$CV_PKG" -C "$OUT/clap-validator" ;;
 esac
 
