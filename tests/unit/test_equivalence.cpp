@@ -444,25 +444,40 @@ TEST_CASE ("sanitize matches the reference on large random bit patterns", "[equi
     }
 }
 
-TEST_CASE ("sanitize with denormals disabled still removes NaN/Inf and keeps normals", "[equivalence][sanitize]")
+/** The original (pre-optimisation) sanitize loop, verbatim: float comparisons with branches. */
+static void originalSanitize (float* data, int numSamples)
 {
-    // With FTZ/DAZ active (as in processBlock) a denormal compares equal to zero,
-    // so it may legitimately be left as it is or be replaced by +0.
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float x = data[i];
+        if (! std::isfinite (x))
+            data[i] = 0.0f;
+        else if (std::abs (x) > 0.0f && std::abs (x) < std::numeric_limits<float>::min())
+            data[i] = 0.0f;
+    }
+}
+
+TEST_CASE ("sanitize with denormals disabled matches the original code bit for bit", "[equivalence][sanitize]")
+{
+    // With FTZ/DAZ active (as in processBlock) whether a denormal survives depends on how the
+    // CPU's float comparisons treat denormals (x86 DAZ: seen as 0 -> kept; Apple arm64 FZ:
+    // compared as-is -> zeroed). The optimised select must behave like the original branchy
+    // loop on every platform, so the reference is that loop, run under the same DAZ state.
     const juce::ScopedNoDenormals noDenormals;
     auto data = specialValues();
-    const auto original = data;
+    auto expected = data;
     sanitize (data.data(), static_cast<int> (data.size()));
+    originalSanitize (expected.data(), static_cast<int> (expected.size()));
 
     for (size_t i = 0; i < data.size(); ++i)
     {
-        CAPTURE (i);
-        const auto in = std::bit_cast<std::uint32_t> (original[i]);
-        const auto out = std::bit_cast<std::uint32_t> (data[i]);
+        CAPTURE (i, std::bit_cast<std::uint32_t> (specialValues()[i]));
+        CHECK (std::bit_cast<std::uint32_t> (data[i]) == std::bit_cast<std::uint32_t> (expected[i]));
+        // NaN/Inf are always removed and normal values always kept, whatever the platform.
+        const auto in = std::bit_cast<std::uint32_t> (specialValues()[i]);
         const bool denormal = (in & 0x7f800000u) == 0u && (in & 0x007fffffu) != 0u;
-        if (denormal)
-            CHECK (out == in);   // DAZ: comparisons see 0, so the original code kept the denormal
-        else
-            CHECK (out == std::bit_cast<std::uint32_t> (referenceSanitize (original[i])));
+        if (! denormal)
+            CHECK (std::bit_cast<std::uint32_t> (data[i]) == std::bit_cast<std::uint32_t> (referenceSanitize (specialValues()[i])));
     }
 }
 

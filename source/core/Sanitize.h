@@ -14,11 +14,11 @@ namespace sunwave
  * Keeps x when it is a finite normal number or +-0; returns +0 for NaN, +-Inf and
  * denormals. Written as a single select (no branches) so loops over it vectorise.
  *
- * Note on denormals: with the audio thread's ScopedNoDenormals (DAZ/FTZ) active,
- * comparisons see a denormal as 0, so a denormal coming from the host is kept as-is
- * (unchanged behaviour). Our arithmetic flushes it, so it cannot slow our DSP down; on the
- * bit-exact pass-through paths (defaults, MIX 0 %) the host simply gets its own denormal
- * back.
+ * Note on denormals: with the audio thread's ScopedNoDenormals (DAZ/FTZ) active, whether a
+ * host denormal survives depends on how the CPU compares denormals (x86 DAZ sees them as 0, so
+ * they are kept; Apple arm64 FZ compares them as-is, so they are zeroed). That is exactly how
+ * the original branchy loop behaved too (tests/unit/test_equivalence.cpp checks it). Either
+ * way our arithmetic flushes denormals, so they cannot slow our DSP down.
  */
 [[nodiscard]] inline float sanitizeSample (float x) noexcept
 {
