@@ -18,13 +18,14 @@ public:
 
     HostInfoPanel()
     {
-        // Same order as Field.
+        // Same order as Field. Written already in upper case: String::toUpperCase() depends
+        // on the C locale and leaves accented letters (o-acute) in lower case on some systems.
         constexpr std::array<const char*, numRows> labels {
-            "Sync", "Transporte", "Posici\xc3\xb3n", "PPQ", "Loop / saltos",
-            "\xc3\x9altima nota", "Notas", "Audio", "Latencia"
+            "SYNC", "TRANSPORTE", "POSICI\xc3\x93N", "PPQ", "LOOP / SALTOS",
+            "\xc3\x9aLTIMA NOTA", "NOTAS", "AUDIO", "LATENCIA"
         };
         for (size_t i = 0; i < numRows; ++i)
-            rows[i].label = juce::String (juce::CharPointer_UTF8 (labels[i])).toUpperCase();
+            rows[i].label = juce::String (juce::CharPointer_UTF8 (labels[i]));
 
         setOpaque (true);   // paint() fills the whole bounds
     }
