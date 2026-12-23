@@ -394,7 +394,7 @@ TEST_CASE ("sanitize matches the reference on special values at every position",
                 for (int i = 0; i < length; ++i)
                     expected[static_cast<size_t> (offset + i)] = referenceSanitize (expected[static_cast<size_t> (offset + i)]);
 
-                (void) sanitize (data.data() + offset, length);
+                sanitize (data.data() + offset, length);
                 REQUIRE (firstMismatch (data.data(), expected.data(), static_cast<int> (data.size())) == -1);
             }
         }
@@ -409,7 +409,7 @@ TEST_CASE ("sanitize matches the reference on special values at every position",
             data[static_cast<size_t> (position)] = special;
             auto expected = data;
             expected[static_cast<size_t> (position)] = referenceSanitize (special);
-            (void) sanitize (data.data(), 67);
+            sanitize (data.data(), 67);
             CAPTURE (position, std::bit_cast<std::uint32_t> (special));
             REQUIRE (firstMismatch (data.data(), expected.data(), 67) == -1);
         }
@@ -439,7 +439,7 @@ TEST_CASE ("sanitize matches the reference on large random bit patterns", "[equi
         auto expected = data;
         for (auto& x : expected)
             x = referenceSanitize (x);
-        (void) sanitize (data.data(), n);
+        sanitize (data.data(), n);
         REQUIRE (firstMismatch (data.data(), expected.data(), n) == -1);
     }
 }
@@ -451,7 +451,7 @@ TEST_CASE ("sanitize with denormals disabled still removes NaN/Inf and keeps nor
     const juce::ScopedNoDenormals noDenormals;
     auto data = specialValues();
     const auto original = data;
-    (void) sanitize (data.data(), static_cast<int> (data.size()));
+    sanitize (data.data(), static_cast<int> (data.size()));
 
     for (size_t i = 0; i < data.size(); ++i)
     {

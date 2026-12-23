@@ -2,6 +2,9 @@
 
 #include "params/ParamIDs.h"
 
+#include <cmath>
+#include <memory>
+
 namespace sunwave::params
 {
 

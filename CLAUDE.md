@@ -33,6 +33,13 @@ xvfb-run -a ~/tools/pluginval --strictness-level 10 --validate-in-process \
 ~/tools/clap-validator validate build/Sunwave_artefacts/Release/CLAP/Sunwave.clap
 tools/ci/build_vst3_validator.sh ~/tools/vst3val && ~/tools/vst3val/validator <path.vst3>
 ```
+Golden null test (any refactor must keep the output byte-identical, D-020):
+```bash
+./build/tools/bench/SunwaveBench --dump new.bin      # 11 deterministic scenarios
+# build the same tool at the previous commit (git worktree), dump old.bin, then:
+cmp old.bin new.bin && echo identical
+./build/tools/bench/SunwaveBench --bench 600         # CPU % of one core, 48 kHz
+```
 Linux packages needed: libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev
 libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev
 libxrender-dev libglu1-mesa-dev mesa-common-dev xvfb.
@@ -52,6 +59,7 @@ tests/
   unit/               Catch2 tests;  helpers/ TestHost, FakePlayHead, AllocGuard, SignalGen,
                       TestModules (latent/inverting + PPQ tremolo, to test the chain)
   render/             SunwaveRender harness (+ input/ for owner WAVs)
+tools/bench/          SunwaveBench: CPU benchmark + bit-exact regression dump
 tools/ci/             validator download/build, packaging
 packaging/            LEEME files shipped inside artifacts
 ```
@@ -72,6 +80,9 @@ Tests link the plugin's shared-code static library (`Sunwave`); see `tests/CMake
   `TransportState::atOffset()` and only its own MIDI events.
 - `ModuleSlot` keeps the module's latency on the bypass/crossfade path (constant latency).
 - UI shows the host-reported PPQ when stopped; the DSP uses the free-running clock.
+- Hot loops are written to auto-vectorise: no branches inside (selects instead), ramps
+  generated once per sample in stack chunks and applied to all channels, block copies
+  instead of per-sample ring buffers. Never trade bit-exactness for speed (D-020).
 - No static mutable state, no allocation/locks/logging in processBlock
   (`AllocGuard` test counts operator new + glibc malloc).
 

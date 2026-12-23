@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/MathUtils.h"
 #include "core/Module.h"
 #include "core/Smoothing.h"
 

@@ -130,8 +130,7 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     }
 
     // Input: sanitise (NaN/Inf -> 0) and measure the meter peak in one pass per channel.
-    // sanitize() is stateless per sample, so doing it for the whole host block here is
-    // identical to doing it per chunk.
+    // sanitize() is stateless per sample, so it runs once over the whole host block.
     for (int c = 0; c < chans; ++c)
         storeMax (ui.inputPeak[static_cast<size_t> (c)], sanitizeAndPeak (buffer.getWritePointer (c), numSamples));
 

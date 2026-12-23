@@ -10,8 +10,10 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 using namespace sunwave;
@@ -55,7 +57,7 @@ TEST_CASE ("DryDelay delays by exactly N samples", "[core][latency]")
 
         std::vector<float> in (2000, 0.0f), out (2000, 0.0f);
         in[5] = 1.0f;
-        // Feed in odd-sized blocks to exercise wrap-around.
+        // Feed in odd-sized blocks to exercise block boundaries.
         for (int pos = 0; pos < 2000;)
         {
             const int n = std::min (173, 2000 - pos);
@@ -75,13 +77,13 @@ TEST_CASE ("DryWetMixer aligns the dry path with a 37-sample wet latency", "[cor
     mixer.setLatency (latency);
     mixer.snapMix (0.5f);
 
-    std::vector<float> wetLine (n + latency, 0.0f);   // fake "wet chain" that only delays
     std::vector<float> block (n, 0.0f);
     block[10] = 1.0f;
     float* ch[] = { block.data() };
     const AudioView io { ch, 1, n };
 
     mixer.pushDry (io);
+    // Fake "wet chain" that only delays.
     std::vector<float> delayed (n, 0.0f);
     for (int i = 0; i < n; ++i)
         delayed[static_cast<size_t> (i)] = i >= latency ? block[static_cast<size_t> (i - latency)] : 0.0f;

@@ -4,10 +4,11 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <cmath>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <random>
-#include <vector>
 
 namespace sunwave::test
 {
@@ -67,8 +68,6 @@ public:
 private:
     double anchorPpq = 0.0, lastComputed = 0.0;
     long long samplesSinceAnchor = 0;
-
-public:
 };
 
 /** Owns a processor and drives it like a host. */

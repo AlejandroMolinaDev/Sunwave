@@ -34,6 +34,15 @@
 - CI: Linux, Windows y macOS universal, con pluginval 10, clap-validator, el validador
   VST3, auval y artefactos.
 
+## Pasada de rendimiento (D-020)
+- Camino de audio vectorizable y con salida bit-idéntica (verificada contra el commit
+  anterior en 11 escenarios). Entre 1.6× y 2.5× menos CPU en los escenarios con parámetros
+  estáticos; ≈1.1× con automatización continua.
+- UI: sin alocaciones por tick, repintado solo de las filas y barras que cambian,
+  componentes opacos y fuentes en caché.
+- `tools/bench/SunwaveBench`: benchmark y volcado de regresión; el CI corre el
+  benchmark como información.
+
 ## Fuera de alcance (no se hará)
 - AAX y VST2.
 - Binarios de Linux para distribución (solo se compilan para desarrollo y tests).

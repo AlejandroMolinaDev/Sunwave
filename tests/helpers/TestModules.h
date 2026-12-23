@@ -5,6 +5,7 @@
 
 #include "core/Module.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 

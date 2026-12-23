@@ -5,7 +5,6 @@
 // malloc/calloc/realloc are interposed too (JUCE's HeapBlock uses malloc).
 
 #include <atomic>
-#include <cstddef>
 
 namespace sunwave::test
 {

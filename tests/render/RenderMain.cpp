@@ -12,6 +12,9 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
 
+#include <cmath>
+#include <cstring>
+#include <functional>
 #include <iostream>
 
 using namespace sunwave;

@@ -12,15 +12,15 @@ namespace sunwave
  *
  * Implementation: per channel, the last `delay` input samples are kept in a linear
  * history buffer (double-buffered), so a block is delayed with three block copies
- * (memcpy/memmove) instead of a per-sample ring buffer with a wrap branch. The result
- * is bit-identical to out[t] = in[t - delay]. Memory is allocated in prepare() only.
+ * (memcpy/memmove) and no per-sample work. The result is exactly
+ * out[t] = in[t - delay]. Memory is allocated in prepare() only.
  */
 class DryDelay
 {
 public:
     void prepare (int numChannels, int maxDelaySamples)
     {
-        channels = std::max (1, numChannels);
+        const int channels = std::max (1, numChannels);
         capacity = std::max (0, maxDelaySamples);
         storage.assign (static_cast<size_t> (channels * 2 * capacity), 0.0f);
         active.assign (static_cast<size_t> (channels), 0);
@@ -107,7 +107,7 @@ private:
 
     std::vector<float> storage;   // [channel][2][capacity]
     std::vector<int> active;      // which half holds the current history, per channel
-    int channels = 1, capacity = 0, delay = 0;
+    int capacity = 0, delay = 0;
 };
 
 } // namespace sunwave

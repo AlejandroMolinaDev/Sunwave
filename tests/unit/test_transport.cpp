@@ -5,7 +5,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cstring>
-#include <vector>
+#include <limits>
 
 using namespace sunwave;
 using Catch::Matchers::WithinAbs;

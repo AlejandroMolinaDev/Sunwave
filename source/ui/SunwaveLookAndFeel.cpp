@@ -1,5 +1,7 @@
 #include "ui/SunwaveLookAndFeel.h"
 
+#include <cmath>
+
 namespace sunwave::ui
 {
 

@@ -30,11 +30,7 @@ public:
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
         slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
         slider.onValueChange = [this] { repaint (valueArea); };
-        setTooltip (tooltipEs);
     }
-
-    void setTooltip (const juce::String& t) { tooltip = t; slider.setTooltip (t); }
-    const juce::String& getTooltipText() const noexcept { return tooltip; }
 
     void paint (juce::Graphics& g) override
     {
@@ -58,7 +54,7 @@ public:
     }
 
 private:
-    juce::String caption, tooltip;
+    juce::String caption;
     juce::Slider slider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     juce::Rectangle<int> labelArea, valueArea;

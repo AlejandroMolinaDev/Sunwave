@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/DryDelay.h"
+#include "core/MathUtils.h"
 #include "core/Module.h"
 #include "core/Smoothing.h"
 
