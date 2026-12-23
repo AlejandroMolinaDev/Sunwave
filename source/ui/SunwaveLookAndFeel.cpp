@@ -54,7 +54,7 @@ void SunwaveLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& tex
 {
     g.fillAll (theme.text);
     g.setColour (theme.background);
-    g.setFont (type::regular (type::medium));
+    g.setFont (fonts.mediumRegular);
     g.drawFittedText (text, juce::Rectangle<int> (width, height).reduced (layout::grid), juce::Justification::centredLeft, 4);
 }
 
@@ -63,7 +63,7 @@ juce::Rectangle<int> SunwaveLookAndFeel::getTooltipBounds (const juce::String& t
 {
     constexpr int maxWidth = 320;
     juce::AttributedString s;
-    s.append (tipText, type::regular (type::medium));
+    s.append (tipText, fonts.mediumRegular);
     juce::TextLayout tl;
     tl.createLayout (s, static_cast<float> (maxWidth));
     const int w = static_cast<int> (std::ceil (tl.getWidth())) + 2 * layout::grid;

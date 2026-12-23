@@ -11,10 +11,20 @@ namespace sunwave::ui
 class SunwaveLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
+    /** The fonts used by the UI, built once per instance instead of on every paint. */
+    struct Fonts
+    {
+        juce::Font smallBold = type::bold (type::small);
+        juce::Font mediumRegular = type::regular (type::medium);
+        juce::Font mediumBold = type::bold (type::medium);
+        juce::Font largeBold = type::bold (type::large);
+    };
+
     explicit SunwaveLookAndFeel (const Theme& initialTheme = themes::sand());
 
     void setTheme (const Theme& newTheme);
     const Theme& getTheme() const noexcept { return theme; }
+    const Fonts& getFonts() const noexcept { return fonts; }
 
     void drawLinearSlider (juce::Graphics&, int x, int y, int width, int height,
                            float sliderPos, float minSliderPos, float maxSliderPos,
@@ -26,6 +36,7 @@ public:
 
 private:
     Theme theme;
+    const Fonts fonts;
 };
 
 } // namespace sunwave::ui

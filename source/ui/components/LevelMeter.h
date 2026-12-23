@@ -15,7 +15,10 @@ class LevelMeter final : public juce::Component, public juce::SettableTooltipCli
 {
 public:
     LevelMeter (const juce::String& label, std::array<std::atomic<float>, 2>& peaksToRead)
-        : caption (label), peaks (peaksToRead) {}
+        : caption (label), peaks (peaksToRead)
+    {
+        setOpaque (true);   // paint() fills the whole bounds
+    }
 
     void setNumChannels (int n) noexcept { numChannels = juce::jlimit (1, 2, n); }
 
@@ -40,17 +43,24 @@ public:
                 changed = true;
         }
         if (changed)
-            repaint();
+            repaint (barArea());   // the caption never changes
     }
 
     void paint (juce::Graphics& g) override
     {
-        const auto& theme = static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme();
-        auto r = getLocalBounds();
-        g.setColour (theme.secondary);
-        g.setFont (type::bold (type::small));
-        g.drawText (caption, r.removeFromTop (layout::grid * 3), juce::Justification::centred, false);
-        r.removeFromBottom (layout::grid * 3);
+        const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
+        const auto& theme = laf.getTheme();
+        g.fillAll (theme.background);
+
+        const auto captionArea = getLocalBounds().removeFromTop (captionHeight);
+        if (g.clipRegionIntersects (captionArea))
+        {
+            g.setColour (theme.secondary);
+            g.setFont (laf.getFonts().smallBold);
+            g.drawText (caption, captionArea, juce::Justification::centred, false);
+        }
+
+        const auto r = barArea();
 
         const int barW = (r.getWidth() - layout::grid / 2) / 2;
         for (int c = 0; c < 2; ++c)
@@ -71,6 +81,13 @@ public:
     }
 
 private:
+    static constexpr int captionHeight = layout::grid * 3;
+
+    juce::Rectangle<int> barArea() const
+    {
+        return getLocalBounds().withTrimmedTop (captionHeight).withTrimmedBottom (layout::grid * 3);
+    }
+
     static constexpr float minDb = -60.0f, maxDb = 6.0f, decayPerTick = 1.2f;
     static constexpr int clipHoldTicks = 45;
 

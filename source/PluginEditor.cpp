@@ -14,6 +14,16 @@ namespace
 
     juce::String fromUtf8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 
+    /** Stores `value` in the cache; returns true if it differs from what was there. */
+    template <typename T>
+    bool updateCache (std::optional<T>& cache, const T& value)
+    {
+        if (cache == value)
+            return false;
+        cache = value;
+        return true;
+    }
+
     /** Finds the first tooltip under the mouse, only inside `root` (other instances are ignored). */
     juce::String tooltipUnderMouse (const juce::Component& root)
     {
@@ -128,35 +138,49 @@ void SunwaveEditor::Content::resized()
 void SunwaveEditor::Content::paint (juce::Graphics& g)
 {
     const auto& theme = owner.lookAndFeel.getTheme();
+    const auto& fonts = owner.lookAndFeel.getFonts();
     using namespace ui::layout;
 
     // Header: product name left, version / format / theme right.
-    auto header = owner.headerArea.reduced (grid * 2, 0);
-    g.setColour (theme.text);
-    g.setFont (ui::type::bold (ui::type::large));
-    g.drawText ("SUNWAVE", header, juce::Justification::centredLeft, false);
-    g.setColour (theme.secondary);
-    g.setFont (ui::type::regular (ui::type::medium));
-    g.drawText (juce::String ("v") + SUNWAVE_VERSION_STRING + "   " + owner.processor.getFormatName()
-                    + "   Theme: " + theme.name,
-                header, juce::Justification::centredRight, false);
-    g.setColour (theme.surface);
-    g.fillRect (owner.headerArea.withTop (owner.headerArea.getBottom() - 1));
+    if (g.clipRegionIntersects (owner.headerArea))
+    {
+        auto header = owner.headerArea.reduced (grid * 2, 0);
+        g.setColour (theme.text);
+        g.setFont (fonts.largeBold);
+        g.drawText ("SUNWAVE", header, juce::Justification::centredLeft, false);
+        g.setColour (theme.secondary);
+        g.setFont (fonts.mediumRegular);
+        g.drawText (juce::String ("v") + SUNWAVE_VERSION_STRING + "   " + owner.processor.getFormatName()
+                        + "   Theme: " + theme.name,
+                    header, juce::Justification::centredRight, false);
+        g.setColour (theme.surface);
+        g.fillRect (owner.headerArea.withTop (owner.headerArea.getBottom() - 1));
+    }
 
     // Footer: contextual description.
-    g.fillRect (owner.footerArea.withHeight (1));
-    g.setColour (theme.text);
-    g.setFont (ui::type::regular (ui::type::medium));
-    g.drawFittedText (owner.footerText, owner.footerArea.reduced (grid * 2, 0), juce::Justification::centredLeft, 1);
+    if (g.clipRegionIntersects (owner.footerArea))
+    {
+        g.setColour (theme.surface);
+        g.fillRect (owner.footerArea.withHeight (1));
+        g.setColour (theme.text);
+        g.setFont (fonts.mediumRegular);
+        g.drawFittedText (owner.footerText, owner.footerArea.reduced (grid * 2, 0), juce::Justification::centredLeft, 1);
+    }
 }
 
 void SunwaveEditor::timerCallback()
 {
+    // Meters tick even while hidden (a few atomics, cheap): it keeps draining the
+    // peaks, so a re-shown window never displays a stale level or clip mark.
     const int channels = processor.getTotalNumOutputChannels();
     inputMeter.setNumChannels (channels);
     outputMeter.setNumChannels (channels);
     inputMeter.tick();
     outputMeter.tick();
+
+    if (! isShowing())
+        return;   // nobody can see the readouts or the footer
+
     updateHostInfo();
     updateFooter();
 }
@@ -183,7 +207,10 @@ juce::String SunwaveEditor::describeLayout() const
 
 void SunwaveEditor::updateHostInfo()
 {
+    using Field = ui::HostInfoPanel::Field;
+
     const auto& s = processor.getUiSnapshot();
+    auto& cache = hostInfoCache;
     const double bpm = s.bpm.load();
     const bool playing = s.playing.load();
     const bool hostPpqValid = s.hostPpqValid.load();
@@ -197,35 +224,59 @@ void SunwaveEditor::updateHostInfo()
     const auto bar = static_cast<long long> (std::floor (barStart / beatsPerBar + 1.0e-6)) + 1;
     const double beatInBar = (ppq - barStart) * den / 4.0 + 1.0;
 
-    std::vector<ui::HostInfoPanel::Row> rows;
-    rows.push_back ({ "Sync", juce::String (bpm, 2) + " BPM   " + juce::String (num) + "/" + juce::String (den) });
-    rows.push_back ({ "Transporte",
-                      playing ? fromUtf8 ("Reproduciendo (PPQ del host)")
-                              : fromUtf8 (hostPpqValid ? "Detenido (posici\xc3\xb3n del cursor)" : "Detenido (sin posici\xc3\xb3n del host)"),
-                      playing });
-    rows.push_back ({ fromUtf8 ("Posici\xc3\xb3n"),
-                      fromUtf8 ("comp\xc3\xa1s ") + juce::String (bar) + "   tiempo " + juce::String (beatInBar, 2) });
-    rows.push_back ({ "PPQ", juce::String (ppq, 3) });
-    rows.push_back ({ "Loop / saltos",
-                      fromUtf8 (s.looping.load() ? "loop activo" : "sin loop") + "   saltos: "
-                          + juce::String (static_cast<juce::int64> (s.jumpCount.load())) });
+    if (updateCache (cache.sync, { bpm, num, den }))
+        hostInfo.setRow (Field::sync, juce::String (bpm, 2) + " BPM   " + juce::String (num) + "/" + juce::String (den));
+
+    if (updateCache (cache.transport, { playing, hostPpqValid }))
+        hostInfo.setRow (Field::transport,
+                         playing ? fromUtf8 ("Reproduciendo (PPQ del host)")
+                                 : fromUtf8 (hostPpqValid ? "Detenido (posici\xc3\xb3n del cursor)" : "Detenido (sin posici\xc3\xb3n del host)"),
+                         playing);
+
+    if (updateCache (cache.position, { bar, beatInBar }))
+        hostInfo.setRow (Field::position,
+                         fromUtf8 ("comp\xc3\xa1s ") + juce::String (bar) + "   tiempo " + juce::String (beatInBar, 2));
+
+    if (updateCache (cache.ppq, ppq))
+        hostInfo.setRow (Field::ppq, juce::String (ppq, 3));
+
+    const bool looping = s.looping.load();
+    const std::uint32_t jumps = s.jumpCount.load();
+    if (updateCache (cache.loop, { looping, jumps }))
+        hostInfo.setRow (Field::loop,
+                         fromUtf8 (looping ? "loop activo" : "sin loop") + "   saltos: "
+                             + juce::String (static_cast<juce::int64> (jumps)));
 
     const int note = s.lastNote.load();
-    if (note >= 0)
-        rows.push_back ({ fromUtf8 ("\xc3\x9altima nota"),
-                          juce::MidiMessage::getMidiNoteName (note, true, true, 5) + " (" + juce::String (note)
-                              + ")   vel " + juce::String (s.lastVelocity.load()) + "   canal "
-                              + juce::String (s.lastChannel.load()),
-                          s.heldNotes.load() > 0 });
-    else
-        rows.push_back ({ fromUtf8 ("\xc3\x9altima nota"), fromUtf8 ("sin MIDI todav\xc3\xad" "a") });
-    rows.push_back ({ "Notas", juce::String (s.heldNotes.load()) + " sostenidas   total "
-                                   + juce::String (static_cast<juce::int64> (s.noteOnCount.load())) });
-    rows.push_back ({ "Audio", juce::String (juce::roundToInt (s.sampleRate.load())) + " Hz   bloque "
-                                   + juce::String (s.lastBlockSize.load()) + "   " + describeLayout() });
-    rows.push_back ({ "Latencia", juce::String (processor.getLatencySamples()) + " muestras" });
+    const int velocity = s.lastVelocity.load();
+    const int channel = s.lastChannel.load();
+    const int held = s.heldNotes.load();
+    if (updateCache (cache.lastNote, { note, velocity, channel, held > 0 }))
+    {
+        if (note >= 0)
+            hostInfo.setRow (Field::lastNote,
+                             juce::MidiMessage::getMidiNoteName (note, true, true, 5) + " (" + juce::String (note)
+                                 + ")   vel " + juce::String (velocity) + "   canal " + juce::String (channel),
+                             held > 0);
+        else
+            hostInfo.setRow (Field::lastNote, fromUtf8 ("sin MIDI todav\xc3\xad" "a"));
+    }
 
-    hostInfo.setRows (std::move (rows));
+    const std::uint32_t noteOns = s.noteOnCount.load();
+    if (updateCache (cache.notes, { held, noteOns }))
+        hostInfo.setRow (Field::notes, juce::String (held) + " sostenidas   total "
+                                           + juce::String (static_cast<juce::int64> (noteOns)));
+
+    const double sampleRate = s.sampleRate.load();
+    const int blockSize = s.lastBlockSize.load();
+    if (updateCache (cache.audio, { sampleRate, blockSize, processor.getTotalNumInputChannels(),
+                                    processor.getTotalNumOutputChannels() }))
+        hostInfo.setRow (Field::audio, juce::String (juce::roundToInt (sampleRate)) + " Hz   bloque "
+                                           + juce::String (blockSize) + "   " + describeLayout());
+
+    const int latency = processor.getLatencySamples();
+    if (updateCache (cache.latency, latency))
+        hostInfo.setRow (Field::latency, juce::String (latency) + " muestras");
 }
 
 } // namespace sunwave

@@ -8,6 +8,10 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <cstdint>
+#include <optional>
+#include <tuple>
+
 namespace sunwave
 {
 
@@ -38,6 +42,20 @@ private:
         SunwaveEditor& owner;
     };
 
+    /** Raw values behind each host-info row: a row is re-formatted only when they change. */
+    struct HostInfoCache
+    {
+        std::optional<std::tuple<double, int, int>> sync;            // bpm, numerator, denominator
+        std::optional<std::tuple<bool, bool>> transport;             // playing, host PPQ valid
+        std::optional<std::tuple<long long, double>> position;       // bar, beat in bar
+        std::optional<double> ppq;
+        std::optional<std::tuple<bool, std::uint32_t>> loop;         // looping, jump count
+        std::optional<std::tuple<int, int, int, bool>> lastNote;     // note, velocity, channel, held
+        std::optional<std::tuple<int, std::uint32_t>> notes;         // held, total
+        std::optional<std::tuple<double, int, int, int>> audio;      // sample rate, block, ins, outs
+        std::optional<int> latency;
+    };
+
     void timerCallback() override;
     void updateHostInfo();
     void updateFooter();
@@ -51,6 +69,7 @@ private:
     ui::ValueSlider inputSlider, mixSlider, outputSlider;
     ui::LevelMeter inputMeter, outputMeter;
     ui::HostInfoPanel hostInfo;
+    HostInfoCache hostInfoCache;
 
     juce::String footerText, idleFooterText;
     juce::Rectangle<int> footerArea, headerArea;

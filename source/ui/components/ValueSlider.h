@@ -38,13 +38,14 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto& theme = static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme();
+        const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
+        const auto& theme = laf.getTheme();
         g.setColour (theme.secondary);
-        g.setFont (type::bold (type::small));
+        g.setFont (laf.getFonts().smallBold);
         g.drawText (caption, labelArea, juce::Justification::centred, false);
 
         g.setColour (theme.text);
-        g.setFont (type::bold (type::medium));
+        g.setFont (laf.getFonts().mediumBold);
         g.drawText (slider.getTextFromValue (slider.getValue()), valueArea, juce::Justification::centred, false);
     }
 

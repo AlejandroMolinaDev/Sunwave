@@ -4,7 +4,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include <vector>
+#include <array>
 
 namespace sunwave::ui
 {
@@ -13,56 +13,83 @@ namespace sunwave::ui
 class HostInfoPanel final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    struct Row
-    {
-        juce::String label, value;
-        bool highlight = false;   // drawn with the accent dot (e.g. transport playing)
-    };
+    /** Rows, top to bottom. */
+    enum class Field { sync, transport, position, ppq, loop, lastNote, notes, audio, latency };
 
-    void setRows (std::vector<Row> newRows)
+    HostInfoPanel()
     {
-        if (newRows.size() == rows.size())
-        {
-            bool same = true;
-            for (size_t i = 0; i < rows.size() && same; ++i)
-                same = rows[i].label == newRows[i].label && rows[i].value == newRows[i].value
-                       && rows[i].highlight == newRows[i].highlight;
-            if (same)
-                return;   // repaint only when something changed
-        }
-        rows = std::move (newRows);
-        repaint();
+        // Same order as Field.
+        constexpr std::array<const char*, numRows> labels {
+            "Sync", "Transporte", "Posici\xc3\xb3n", "PPQ", "Loop / saltos",
+            "\xc3\x9altima nota", "Notas", "Audio", "Latencia"
+        };
+        for (size_t i = 0; i < numRows; ++i)
+            rows[i].label = juce::String (juce::CharPointer_UTF8 (labels[i])).toUpperCase();
+
+        setOpaque (true);   // paint() fills the whole bounds
+    }
+
+    /** Updates one row and repaints only that row, and only if it changed. */
+    void setRow (Field field, const juce::String& value, bool highlight = false)
+    {
+        const auto index = static_cast<size_t> (field);
+        auto& row = rows[index];
+        if (row.value == value && row.highlight == highlight)
+            return;
+        row.value = value;
+        row.highlight = highlight;
+        repaint (rowBounds (index));
     }
 
     void paint (juce::Graphics& g) override
     {
-        const auto& theme = static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme();
+        const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
+        const auto& theme = laf.getTheme();
+        const auto& fonts = laf.getFonts();
         g.setColour (theme.surface);
         g.fillRect (getLocalBounds());
 
-        auto r = getLocalBounds().reduced (layout::grid * 2, layout::grid);
-        const int rowH = layout::grid * 4;
         const int labelW = layout::grid * 13;
-        for (const auto& row : rows)
+        for (size_t i = 0; i < numRows; ++i)
         {
-            auto line = r.removeFromTop (rowH);
-            g.setColour (theme.secondary);
-            g.setFont (type::bold (type::small));
-            g.drawText (row.label.toUpperCase(), line.removeFromLeft (labelW), juce::Justification::centredLeft, false);
+            auto line = rowBounds (i);
+            if (! g.clipRegionIntersects (line))
+                continue;
 
-            if (row.highlight)
+            const auto& row = rows[i];
+            g.setColour (theme.secondary);
+            g.setFont (fonts.smallBold);
+            g.drawText (row.label, line.removeFromLeft (labelW), juce::Justification::centredLeft, false);
+
+            if (row.highlight)   // accent dot (e.g. transport playing)
             {
                 g.setColour (theme.accent);
                 g.fillEllipse (line.removeFromLeft (layout::grid * 2).withSizeKeepingCentre (8, 8).toFloat());
             }
             g.setColour (theme.text);
-            g.setFont (type::regular (type::medium));
+            g.setFont (fonts.mediumRegular);
             g.drawText (row.value, line, juce::Justification::centredLeft, true);
         }
     }
 
 private:
-    std::vector<Row> rows;
+    struct Row
+    {
+        juce::String label, value;
+        bool highlight = false;
+    };
+
+    static constexpr size_t numRows = static_cast<size_t> (Field::latency) + 1;
+
+    juce::Rectangle<int> rowBounds (size_t index) const
+    {
+        const int rowH = layout::grid * 4;
+        return getLocalBounds().reduced (layout::grid * 2, layout::grid)
+            .withTrimmedTop (static_cast<int> (index) * rowH)
+            .withHeight (rowH);
+    }
+
+    std::array<Row, numRows> rows;
 };
 
 } // namespace sunwave::ui
