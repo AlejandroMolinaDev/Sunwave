@@ -4,6 +4,7 @@
 #include "core/Module.h"
 #include "core/Smoothing.h"
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -19,10 +20,10 @@ class DryWetMixer
 {
 public:
     static constexpr double rampSeconds = 0.020;
+    static constexpr int rampChunk = 64;   // mix ramps are generated in stack chunks
 
     void prepare (double sampleRate, int numChannels, int maxBlock, int maxLatency)
     {
-        channels = numChannels;
         blockCapacity = maxBlock;
         dry.assign (static_cast<size_t> (numChannels * maxBlock), 0.0f);
         delay.prepare (numChannels, maxLatency);
@@ -63,19 +64,23 @@ public:
             return;
         }
 
-        LinearSmoother local = smoother;
-        for (int c = 0; c < io.numChannels; ++c)
+        // Ramp: generate the per-sample mix values once (same sequence as next() per
+        // sample, kept for the whole block exactly as before), then blend every channel
+        // with the same float expression in a vectorisable loop.
+        for (int start = 0; start < n; start += rampChunk)
         {
-            local = smoother;
-            float* w = io.channel (c);
-            const float* d = dryChannel (c);
-            for (int i = 0; i < n; ++i)
+            const int len = std::min (rampChunk, n - start);
+            float m[rampChunk];
+            for (int i = 0; i < len; ++i)
+                m[i] = smoother.next();
+            for (int c = 0; c < io.numChannels; ++c)
             {
-                const float m = local.next();
-                w[i] = w[i] * m + d[i] * (1.0f - m);
+                float* w = io.channel (c) + start;
+                const float* d = dryChannel (c) + start;
+                for (int i = 0; i < len; ++i)
+                    w[i] = w[i] * m[i] + d[i] * (1.0f - m[i]);
             }
         }
-        smoother = local;
     }
 
 private:
@@ -91,7 +96,7 @@ private:
     std::vector<float> dry;
     DryDelay delay;
     LinearSmoother smoother;
-    int channels = 2, blockCapacity = 0;
+    int blockCapacity = 0;
 };
 
 } // namespace sunwave

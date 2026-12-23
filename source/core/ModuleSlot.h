@@ -27,7 +27,14 @@ public:
 
     explicit ModuleSlot (std::unique_ptr<Module> moduleToOwn);
 
-    void prepare (const ProcessSpec& spec);
+    /**
+     * Allocates the slot. `sharedScratch` (optional) is a buffer of at least
+     * maxBlockSize * numChannels floats used for the dry copy during crossfades;
+     * SignalChain shares one between all its slots (they run one after another),
+     * so the chain needs one scratch block instead of one per module. Without it
+     * the slot allocates its own.
+     */
+    void prepare (const ProcessSpec& spec, float* sharedScratch = nullptr);
     void reset() noexcept;
 
     /** Called once per block with the module's power switch. */
@@ -41,14 +48,17 @@ public:
     [[nodiscard]] int latencySamples() const noexcept { return latency; }
     [[nodiscard]] double tailSeconds() const noexcept { return module->tailSeconds(); }
 
+    /** Fades are computed in stack chunks of this many samples. */
+    static constexpr int fadeChunk = 64;
+
 private:
-    void delayDry (const AudioView& io, bool inPlace) noexcept;
+    void crossfade (const AudioView& io, const ProcessContext& ctx) noexcept;
 
     std::unique_ptr<Module> module;
     DryDelay dryDelay;
     int latency = 0;
-    std::vector<float> dryStorage;
-    std::vector<float*> dryPointers;
+    std::vector<float> ownScratch;     // used only when no shared scratch was given
+    float* dryScratch = nullptr;       // [channel][maxBlock] dry copy for crossfades
     int maxBlock = 0, numChannels = 0;
 
     State state = State::off;

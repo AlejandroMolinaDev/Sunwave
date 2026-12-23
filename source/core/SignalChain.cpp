@@ -11,8 +11,9 @@ ModuleSlot& SignalChain::add (std::unique_ptr<Module> module)
 
 void SignalChain::prepare (const ProcessSpec& spec)
 {
+    scratch.assign (slots.empty() ? 0 : static_cast<size_t> (spec.maxBlockSize * spec.numChannels), 0.0f);
     for (auto& s : slots)
-        s->prepare (spec);
+        s->prepare (spec, scratch.data());
 }
 
 void SignalChain::reset() noexcept

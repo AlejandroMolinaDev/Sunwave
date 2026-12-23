@@ -129,8 +129,11 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         return;
     }
 
+    // Input: sanitise (NaN/Inf -> 0) and measure the meter peak in one pass per channel.
+    // sanitize() is stateless per sample, so doing it for the whole host block here is
+    // identical to doing it per chunk.
     for (int c = 0; c < chans; ++c)
-        storeMax (ui.inputPeak[static_cast<size_t> (c)], buffer.getMagnitude (c, 0, numSamples));
+        storeMax (ui.inputPeak[static_cast<size_t> (c)], sanitizeAndPeak (buffer.getWritePointer (c), numSamples));
 
     updateParameterTargets();
 
@@ -151,8 +154,9 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     midi.clear();
 
+    // Output: same single pass (sanitised output + meter peak).
     for (int c = 0; c < chans; ++c)
-        storeMax (ui.outputPeak[static_cast<size_t> (c)], buffer.getMagnitude (c, 0, numSamples));
+        storeMax (ui.outputPeak[static_cast<size_t> (c)], sanitizeAndPeak (buffer.getWritePointer (c), numSamples));
 
     ui.lastBlockSize.store (numSamples, std::memory_order_relaxed);
     ui.lastNote.store (midiState.lastNote(), std::memory_order_relaxed);
@@ -164,18 +168,13 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
 void SunwaveAudioProcessor::processChunk (const AudioView& io, const ProcessContext& ctx) noexcept
 {
-    for (int c = 0; c < io.numChannels; ++c)
-        sanitize (io.channel (c), io.numSamples);
-
+    // Input and output sanitising happen once per host block in processBlock().
     inputGain.process (io);
     mixer.pushDry (io);         // dry is taken after INPUT (INPUT trims the whole plugin)
     chain.process (io, ctx);
     mixer.mix (io);
     // TODO(phase 2): soft output limiter (ceiling -0.3 dBFS) goes here, before OUTPUT.
     outputGain.process (io);
-
-    for (int c = 0; c < io.numChannels; ++c)
-        sanitize (io.channel (c), io.numSamples);
 }
 
 void SunwaveAudioProcessor::publishTransport (const TransportState& t) noexcept

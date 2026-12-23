@@ -13,6 +13,7 @@ namespace sunwave
  * SOURCE > WAVE > ISLAND > BREEZE > TIDE > ECHO > SHORE (+SEA) > TONE > WIDTH.
  * Modules are added phase by phase; the order never changes at run time.
  * Slots are built on the message thread (constructor of the processor).
+ * All slots share one crossfade scratch buffer: they run one after another.
  */
 class SignalChain
 {
@@ -29,6 +30,7 @@ public:
 
 private:
     std::vector<std::unique_ptr<ModuleSlot>> slots;
+    std::vector<float> scratch;   // one crossfade scratch block shared by all slots
 };
 
 } // namespace sunwave

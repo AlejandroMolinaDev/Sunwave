@@ -12,3 +12,4 @@ renders/
 .DS_Store
 tests/render/input/*
 !tests/render/input/README.md
+.claude/worktrees/

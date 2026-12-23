@@ -3,7 +3,9 @@
 #include "core/Module.h"
 #include "core/Smoothing.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace sunwave
 {
@@ -13,6 +15,9 @@ class GainStage
 {
 public:
     static constexpr double rampSeconds = 0.020;
+
+    /** Ramps are generated in stack chunks of this size (no heap scratch needed). */
+    static constexpr int rampChunk = 64;
 
     void prepare (double sampleRate) noexcept { smoother.prepare (sampleRate, rampSeconds); }
 
@@ -27,41 +32,65 @@ public:
         return std::abs (db) < 1.0e-3f ? 1.0f : std::pow (10.0f, db / 20.0f);
     }
 
-    void setTargetDb (float db) noexcept { smoother.setTarget (dbToGain (db)); }
-    void snapToDb (float db) noexcept { smoother.snapTo (dbToGain (db)); }
+    /** Called once per block; the dB -> gain conversion (std::pow) only runs when the value changed. */
+    void setTargetDb (float db) noexcept
+    {
+        if (exactlyEqual (db, lastTargetDb))
+            return;
+        lastTargetDb = db;
+        smoother.setTarget (dbToGain (db));
+    }
+
+    void snapToDb (float db) noexcept
+    {
+        lastTargetDb = db;
+        smoother.snapTo (dbToGain (db));
+    }
 
     void process (const AudioView& io) noexcept
     {
-        if (! smoother.isSmoothing())
+        int start = 0;
+        const int n = io.numSamples;
+
+        // Ramp: one smoother pass generates the gain sequence shared by every channel
+        // (the same values, in the same order, as calling next() per sample), then each
+        // channel is multiplied by it in a vectorisable loop.
+        while (start < n && smoother.isSmoothing())
         {
-            const float g = smoother.getCurrent();
-            if (exactlyEqual (g, 1.0f))
-                return;
+            const int len = std::min (rampChunk, n - start);
+            float g[rampChunk];
+            for (int i = 0; i < len; ++i)
+                g[i] = smoother.next();
             for (int c = 0; c < io.numChannels; ++c)
             {
-                float* x = io.channel (c);
-                for (int i = 0; i < io.numSamples; ++i)
-                    x[i] *= g;
+                float* x = io.channel (c) + start;
+                for (int i = 0; i < len; ++i)
+                    x[i] *= g[i];
             }
-            return;
+            start += len;
         }
 
-        // Ramp: the same gain sequence is applied to every channel.
-        LinearSmoother local = smoother;
+        if (start >= n)
+            return;
+
+        // Constant gain (also the rest of a block in which the ramp ended: x * g with the
+        // settled g is exactly what next() would have produced).
+        const float g = smoother.getCurrent();
+        if (exactlyEqual (g, 1.0f))
+            return;
         for (int c = 0; c < io.numChannels; ++c)
         {
-            local = smoother;
-            float* x = io.channel (c);
-            for (int i = 0; i < io.numSamples; ++i)
-                x[i] *= local.next();
+            float* x = io.channel (c) + start;
+            for (int i = 0; i < n - start; ++i)
+                x[i] *= g;
         }
-        smoother = local;
     }
 
     [[nodiscard]] float currentGain() const noexcept { return smoother.getCurrent(); }
 
 private:
     LinearSmoother smoother;
+    float lastTargetDb = std::numeric_limits<float>::quiet_NaN();   // never equal: first call converts
 };
 
 } // namespace sunwave

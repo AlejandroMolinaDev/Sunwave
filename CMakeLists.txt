@@ -83,4 +83,5 @@ target_link_libraries(Sunwave
 if(SUNWAVE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+    add_subdirectory(tools/bench)
 endif()

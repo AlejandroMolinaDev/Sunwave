@@ -94,6 +94,12 @@ jobs:
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
 
+      - name: CPU benchmark (informational)
+        run: |
+          B=build/tools/bench/SunwaveBench
+          [ -f "$B" ] || B="$B.exe"
+          "$B" --bench 0.5
+
       - name: Render harness
         if: runner.os == 'Linux'
         run: ./build/tests/SunwaveRender build/renders tests/render/input

@@ -127,3 +127,31 @@ valor al paso del rango de JUCE. Así, el valor por defecto de 0 dB queda almace
 **Decisión:** |dB| < 0.001 se trata como ganancia 1 exacta, y un mix a menos de 0.001 % de
 0 o de 100 se trata como 0 o 1 exactos. Las dos tolerancias son inaudibles y menores que el
 paso del control. Hay un test que simula ese residuo.
+
+## D-020 — Pasada de optimización de CPU sin cambio de audio · F1 · aceptada
+**Regla:** ninguna optimización puede cambiar un solo bit de la salida. Se verifica con
+`tools/bench/SunwaveBench --dump`: se generan 11 escenarios deterministas (rampas,
+automatización con bloques aleatorios, bloques grandes, mono→estéreo, NaN/Inf/denormales,
+un módulo latente encendiéndose y apagándose, un módulo guiado por PPQ con loop y otros
+sample rates). La salida se compara byte a byte (`cmp`) contra la misma herramienta
+compilada sobre el commit anterior.
+
+Cambios:
+- **Sanitize sin ramas** (`sanitizeSample`, una selección): el compilador lo vectoriza; la
+  versión anterior no podía por el flujo de control. Se aplica una sola vez por bloque
+  del host junto con la medición de pico (`sanitizeAndPeak`), así que hay 2 pasadas por
+  bloque en lugar de 4.
+- **Rampas de suavizado** (`GainStage`, `DryWetMixer`, fades de `ModuleSlot`): la secuencia
+  de valores se genera una vez por muestra en trozos de 64 sobre la pila y se aplica a
+  todos los canales con bucles vectorizables. Antes se recalculaba por canal, en serie.
+- **`DryDelay`**: historial lineal doble en lugar de un buffer circular muestra a muestra.
+  Cada bloque se resuelve con 3 copias de memoria. `write()` actualiza el estado sin copiar
+  la salida (slot encendido con latencia).
+- **Scratch compartido** en `SignalChain`: un único buffer de crossfade para todos los
+  slots en lugar de uno por módulo (≈8 × bloque × canales menos con la cadena completa) y
+  mejor localidad de caché.
+- **Dirty flag** en `GainStage::setTargetDb`: `std::pow` solo se llama cuando el valor
+  cambia.
+- Se mantienen sin cambios a propósito: el suavizador en serie (una rampa en forma cerrada
+  cambiaría los bits), la precisión double del transporte y el comportamiento de los
+  denormales bajo DAZ (ver `Sanitize.h`).
