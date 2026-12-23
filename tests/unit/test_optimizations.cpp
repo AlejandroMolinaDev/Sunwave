@@ -5,6 +5,10 @@
 #include "core/Sanitize.h"
 #include "core/SignalChain.h"
 #include "midi/MidiState.h"
+#include "modules/io/DryWetMixer.h"
+#include "modules/io/GainStage.h"
+
+#include <juce_audio_basics/juce_audio_basics.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -36,13 +40,16 @@ TEST_CASE ("sanitizeAndPeak cleans like sanitize and returns the peak magnitude"
         }
         b = a;
 
+        const std::vector<float> raw = a;
         sanitize (a.data(), n);
         const float peak = sanitizeAndPeak (b.data(), n);
         REQUIRE (std::memcmp (a.data(), b.data(), sizeof (float) * static_cast<size_t> (n)) == 0);
 
+        // Peak of the input as received (like getMagnitude): Inf reports Inf, NaN counts as 0.
         float ref = 0.0f;
-        for (float x : a)
-            ref = std::max (ref, std::abs (x));
+        for (float x : raw)
+            if (! std::isnan (x))
+                ref = std::max (ref, std::abs (x));
         CHECK (peak == ref);   // exact: max of |x| is not rounded
     }
 }
@@ -137,4 +144,164 @@ TEST_CASE ("SignalChain slots share one scratch block and stay independent", "[o
     CHECK (s2.getState() == ModuleSlot::State::on);
     CHECK (l.back() == 0.5f);     // inverted twice
     CHECK (r.back() == -0.25f);
+}
+
+// ---------------------------------------------------------------------------
+// Old (pre-optimisation) implementations, verbatim in behaviour, used as references
+// under DAZ/FTZ with denormal input (where a skipped x * 1.0f would show).
+// ---------------------------------------------------------------------------
+namespace
+{
+    struct OldGainStage
+    {
+        LinearSmoother smoother;
+        void prepare (double sr) { smoother.prepare (sr, GainStage::rampSeconds); }
+        void setTargetDb (float db) { smoother.setTarget (GainStage::dbToGain (db)); }
+        void snapToDb (float db) { smoother.snapTo (GainStage::dbToGain (db)); }
+        void process (const AudioView& io)
+        {
+            if (! smoother.isSmoothing())
+            {
+                const float g = smoother.getCurrent();
+                if (g == 1.0f)
+                    return;
+                for (int c = 0; c < io.numChannels; ++c)
+                    for (int i = 0; i < io.numSamples; ++i)
+                        io.channel (c)[i] *= g;
+                return;
+            }
+            LinearSmoother local = smoother;
+            for (int c = 0; c < io.numChannels; ++c)
+            {
+                local = smoother;
+                for (int i = 0; i < io.numSamples; ++i)
+                    io.channel (c)[i] *= local.next();
+            }
+            smoother = local;
+        }
+    };
+
+    std::vector<float> denormalSignal (int n, unsigned seed)
+    {
+        std::mt19937 rng (seed);
+        std::uniform_int_distribution<int> kind (0, 3);
+        std::uniform_real_distribution<float> val (-1.0f, 1.0f);
+        std::vector<float> v (static_cast<size_t> (n));
+        for (auto& x : v)
+        {
+            switch (kind (rng))
+            {
+                case 0: x = 1.0e-40f; break;
+                case 1: x = -std::numeric_limits<float>::denorm_min(); break;
+                case 2: x = -0.0f; break;
+                default: x = val (rng); break;
+            }
+        }
+        return v;
+    }
+} // namespace
+
+TEST_CASE ("GainStage under DAZ/FTZ matches the original code, incl. ramps ending at unity mid-block", "[optim][gain][daz]")
+{
+    const juce::ScopedNoDenormals noDenormals;
+    std::mt19937 rng (42);
+    std::uniform_int_distribution<int> blockLen (1, 900);
+    const float targets[] = { 0.0f, -6.0f, 0.0f, 3.5f, 0.0f, 0.0f, -24.0f, 0.0f };
+
+    for (int channels : { 1, 2 })
+    {
+        CAPTURE (channels);
+        GainStage now;
+        OldGainStage old;
+        now.prepare (48000.0);
+        old.prepare (48000.0);
+        now.snapToDb (-6.0f);
+        old.snapToDb (-6.0f);
+
+        for (int block = 0; block < 400; ++block)
+        {
+            if (block % 7 == 0)
+            {
+                const float t = targets[static_cast<size_t> ((block / 7) % 8)];
+                now.setTargetDb (t);
+                old.setTargetDb (t);
+            }
+            const int n = blockLen (rng);
+            std::vector<std::vector<float>> a, b;
+            for (int c = 0; c < channels; ++c)
+            {
+                a.push_back (denormalSignal (n, static_cast<unsigned> (block * 2 + c)));
+                b.push_back (a.back());
+            }
+            std::vector<float*> pa, pb;
+            for (int c = 0; c < channels; ++c)
+            {
+                pa.push_back (a[static_cast<size_t> (c)].data());
+                pb.push_back (b[static_cast<size_t> (c)].data());
+            }
+            now.process ({ pa.data(), channels, n });
+            old.process ({ pb.data(), channels, n });
+            for (int c = 0; c < channels; ++c)
+                REQUIRE (std::memcmp (a[static_cast<size_t> (c)].data(), b[static_cast<size_t> (c)].data(),
+                                      sizeof (float) * static_cast<size_t> (n)) == 0);
+        }
+    }
+}
+
+TEST_CASE ("DryWetMixer under DAZ/FTZ with denormal input matches the original blend", "[optim][mix][daz]")
+{
+    const juce::ScopedNoDenormals noDenormals;
+    DryWetMixer mixer;
+    mixer.prepare (48000.0, 1, 1024, 5);
+    mixer.setLatency (5);
+    LinearSmoother ref;
+    ref.prepare (48000.0, DryWetMixer::rampSeconds);
+    mixer.snapMix (1.0f);
+    ref.snapTo (1.0f);
+
+    DryDelay refDelay;
+    refDelay.prepare (1, 5);
+    refDelay.setDelay (5);
+
+    std::mt19937 rng (9);
+    std::uniform_int_distribution<int> blockLen (1, 1024);
+    const float targets[] = { 0.3f, 1.0f, 0.0f, 0.75f, 1.0f };
+    for (int block = 0; block < 300; ++block)
+    {
+        if (block % 9 == 0)
+        {
+            mixer.setTargetMix (targets[static_cast<size_t> ((block / 9) % 5)]);
+            ref.setTarget (targets[static_cast<size_t> ((block / 9) % 5)]);
+        }
+        const int n = blockLen (rng);
+        auto wet = denormalSignal (n, static_cast<unsigned> (block + 100));
+        auto input = wet;   // the "dry" is the same signal before the (empty) wet chain
+        std::vector<float> dry (static_cast<size_t> (n));
+        refDelay.process (0, input.data(), dry.data(), n);
+
+        // Reference: the original per-sample formula and fast paths.
+        std::vector<float> expected = wet;
+        if (! ref.isSmoothing())
+        {
+            const float m = ref.getCurrent();
+            if (m == 0.0f)
+                expected = dry;
+            else if (m != 1.0f)
+                for (int i = 0; i < n; ++i)
+                    expected[static_cast<size_t> (i)] = expected[static_cast<size_t> (i)] * m + dry[static_cast<size_t> (i)] * (1.0f - m);
+        }
+        else
+            for (int i = 0; i < n; ++i)
+            {
+                const float m = ref.next();
+                expected[static_cast<size_t> (i)] = expected[static_cast<size_t> (i)] * m + dry[static_cast<size_t> (i)] * (1.0f - m);
+            }
+
+        float* ch[] = { input.data() };
+        const AudioView io { ch, 1, n };
+        mixer.pushDry (io);
+        std::copy (wet.begin(), wet.end(), input.begin());   // wet == input here
+        mixer.mix (io);
+        REQUIRE (std::memcmp (input.data(), expected.data(), sizeof (float) * static_cast<size_t> (n)) == 0);
+    }
 }

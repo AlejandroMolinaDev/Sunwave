@@ -35,7 +35,7 @@ tools/ci/build_vst3_validator.sh ~/tools/vst3val && ~/tools/vst3val/validator <p
 ```
 Golden null test (any refactor must keep the output byte-identical, D-020):
 ```bash
-./build/tools/bench/SunwaveBench --dump new.bin      # 11 deterministic scenarios
+./build/tools/bench/SunwaveBench --dump new.bin      # 14 deterministic scenarios
 # build the same tool at the previous commit (git worktree), dump old.bin, then:
 cmp old.bin new.bin && echo identical
 ./build/tools/bench/SunwaveBench --bench 600         # CPU % of one core, 48 kHz

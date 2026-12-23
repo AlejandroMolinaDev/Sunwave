@@ -32,12 +32,72 @@ namespace id = sunwave::params::id;
 
 namespace
 {
+    // ------------------------------------------------------------------ test modules
+    // Defined here (not in tests/helpers) so this file also builds against older commits.
+
+    /** Additive single-tap echo (out = in + 0.5 * in[n - 700]): a module with a tail. */
+    class TailEchoModule final : public Module
+    {
+    public:
+        static constexpr int delay = 700;
+        void prepare (const ProcessSpec& spec) override
+        {
+            lines.assign (static_cast<size_t> (spec.numChannels), std::vector<float> (delay, 0.0f));
+            pos = 0;
+            sampleRate = spec.sampleRate;
+        }
+        void reset() noexcept override
+        {
+            for (auto& l : lines)
+                std::fill (l.begin(), l.end(), 0.0f);
+            pos = 0;
+        }
+        void process (const AudioView& io, const ProcessContext&) noexcept override
+        {
+            int p = pos;
+            for (int i = 0; i < io.numSamples; ++i)
+            {
+                for (int c = 0; c < io.numChannels; ++c)
+                {
+                    float& slot = lines[static_cast<size_t> (c)][static_cast<size_t> (p)];
+                    const float delayed = slot;
+                    slot = io.channel (c)[i];
+                    io.channel (c)[i] += 0.5f * delayed;
+                }
+                p = (p + 1) % delay;
+            }
+            pos = p;
+        }
+        bool hasTail() const noexcept override { return true; }
+        double tailSeconds() const noexcept override { return 1.5 * delay / sampleRate; }
+
+    private:
+        std::vector<std::vector<float>> lines;
+        int pos = 0;
+        double sampleRate = 48000.0;
+    };
+
+    /** Plain gain module (no latency, no tail). */
+    class ScaleModule final : public Module
+    {
+    public:
+        void prepare (const ProcessSpec&) override {}
+        void reset() noexcept override {}
+        void process (const AudioView& io, const ProcessContext&) noexcept override
+        {
+            for (int c = 0; c < io.numChannels; ++c)
+                for (int i = 0; i < io.numSamples; ++i)
+                    io.channel (c)[i] *= 0.7f;
+        }
+    };
+
     // ------------------------------------------------------------------ scenarios
     struct Automation
     {
         int atSample;
-        const char* param;     // nullptr: toggle the test module instead
+        const char* param;     // nullptr: toggle module slot `slot` instead
         float value;
+        int slot = 0;
     };
 
     struct Scenario
@@ -53,6 +113,8 @@ namespace
         bool ppqModule = false;
         bool injectSpecials = false;             // NaN / Inf / denormals in the input
         bool hostLoop = false;
+        bool chainOfThree = false;               // tail echo + latent(13) + scale, all toggled
+        bool denormalBed = false;                // every 3rd input sample is a denormal
         std::vector<Automation> automation;
     };
 
@@ -75,6 +137,20 @@ namespace
                        .automation = { { 10000, nullptr, 0.0f }, { 10500, nullptr, 1.0f }, { 30000, nullptr, 0.0f },
                                        { 50000, nullptr, 1.0f }, { 70000, id::mix, 0.0f } } });
         s.push_back ({ .name = "ppq_module_loop", .minBlock = 50, .maxBlock = 1500, .ppqModule = true, .hostLoop = true });
+        s.push_back ({ .name = "specials_mix100_ramp_to_unity", .minBlock = 1, .maxBlock = 1500, .inputDb = -6.0f,
+                       .outputDb = -3.0f, .mixPercent = 100.0f, .injectSpecials = true, .denormalBed = true,
+                       .automation = { { 5000, id::inputGain, 0.0f }, { 23000, id::outputGain, 0.0f },
+                                       { 47000, id::inputGain, 2.0f }, { 52000, id::inputGain, 0.0f } } });
+        s.push_back ({ .name = "chain_tail_latent_stereo", .minBlock = 1, .maxBlock = 512, .mixPercent = 80.0f,
+                       .chainOfThree = true,
+                       .automation = { { 3000, nullptr, 1.0f, 0 }, { 3000, nullptr, 1.0f, 1 }, { 9000, nullptr, 1.0f, 2 },
+                                       { 20000, nullptr, 0.0f, 0 }, { 20500, nullptr, 0.0f, 1 }, { 41000, nullptr, 1.0f, 1 },
+                                       { 41000, nullptr, 0.0f, 2 }, { 60000, nullptr, 1.0f, 0 }, { 60300, nullptr, 0.0f, 0 },
+                                       { 75000, id::mix, 30.0f } } });
+        s.push_back ({ .name = "chain_tail_latent_mono", .numIn = 1, .numOut = 1, .minBlock = 1, .maxBlock = 300,
+                       .mixPercent = 100.0f, .injectSpecials = true, .chainOfThree = true,
+                       .automation = { { 0, nullptr, 1.0f, 0 }, { 0, nullptr, 1.0f, 1 }, { 12000, nullptr, 0.0f, 0 },
+                                       { 30000, nullptr, 1.0f, 2 }, { 30000, nullptr, 0.0f, 1 }, { 64000, nullptr, 1.0f, 0 } } });
         s.push_back ({ .name = "sr_44100", .sampleRate = 44100.0, .preparedBlock = 256, .inputDb = 1.5f, .mixPercent = 80.0f });
         s.push_back ({ .name = "sr_96000", .sampleRate = 96000.0, .preparedBlock = 1024, .outputDb = -1.5f, .mixPercent = 25.0f });
         return s;
@@ -86,6 +162,10 @@ namespace
         juce::AudioBuffer<float> in (sc.numIn, sc.lengthSamples);
         for (int c = 0; c < sc.numIn; ++c)
             in.copyFrom (c, 0, b, c, 0, sc.lengthSamples);
+        if (sc.denormalBed)
+            for (int i = 1; i < sc.lengthSamples; i += 3)
+                for (int c = 0; c < sc.numIn; ++c)
+                    in.setSample (c, i, (i & 1) != 0 ? 1.0e-40f : -2.0e-41f);
         if (sc.injectSpecials)
         {
             const float specials[] = { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
@@ -111,11 +191,19 @@ namespace
             host.playHead.loopEnd = 4.0;
         }
 
-        ModuleSlot* slot = nullptr;
+        std::vector<ModuleSlot*> slots;
         if (sc.latentModule > 0)
-            slot = &host.addModule (std::make_unique<LatencyInvertModule> (sc.latentModule));
+            slots.push_back (&host.addModule (std::make_unique<LatencyInvertModule> (sc.latentModule)));
         if (sc.ppqModule)
             host.addModule (std::make_unique<PpqTremoloModule>());
+        if (sc.chainOfThree)
+        {
+            slots.push_back (&host.addModule (std::make_unique<TailEchoModule>()));
+            slots.push_back (&host.addModule (std::make_unique<LatencyInvertModule> (13)));
+            slots.push_back (&host.addModule (std::make_unique<ScaleModule>()));
+            for (auto* sl : slots)
+                sl->setEnabled (false);
+        }
 
         host.setParam (id::inputGain, sc.inputDb);
         host.setParam (id::outputGain, sc.outputDb);
@@ -149,8 +237,8 @@ namespace
                 const auto& a = sc.automation[next++];
                 if (a.param != nullptr)
                     host.setParam (a.param, a.value);
-                else if (slot != nullptr)
-                    slot->setEnabled (a.value > 0.5f);
+                else if (a.slot < static_cast<int> (slots.size()))
+                    slots[static_cast<size_t> (a.slot)]->setEnabled (a.value > 0.5f);
             }
         }
 

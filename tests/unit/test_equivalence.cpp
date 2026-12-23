@@ -460,7 +460,7 @@ TEST_CASE ("sanitize with denormals disabled still removes NaN/Inf and keeps nor
         const auto out = std::bit_cast<std::uint32_t> (data[i]);
         const bool denormal = (in & 0x7f800000u) == 0u && (in & 0x007fffffu) != 0u;
         if (denormal)
-            CHECK ((out == in || out == 0u));
+            CHECK (out == in);   // DAZ: comparisons see 0, so the original code kept the denormal
         else
             CHECK (out == std::bit_cast<std::uint32_t> (referenceSanitize (original[i])));
     }

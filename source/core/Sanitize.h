@@ -2,9 +2,9 @@
 
 #include "core/MathUtils.h"
 
-#include <juce_audio_basics/juce_audio_basics.h>
-
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 namespace sunwave
@@ -15,8 +15,10 @@ namespace sunwave
  * denormals. Written as a single select (no branches) so loops over it vectorise.
  *
  * Note on denormals: with the audio thread's ScopedNoDenormals (DAZ/FTZ) active,
- * comparisons see a denormal as 0, so a denormal coming from the host is kept as-is.
- * That is harmless: every arithmetic operation of ours flushes it anyway.
+ * comparisons see a denormal as 0, so a denormal coming from the host is kept as-is
+ * (unchanged behaviour). Our arithmetic flushes it, so it cannot slow our DSP down; on the
+ * bit-exact pass-through paths (defaults, MIX 0 %) the host simply gets its own denormal
+ * back.
  */
 [[nodiscard]] inline float sanitizeSample (float x) noexcept
 {
@@ -33,14 +35,27 @@ inline void sanitize (float* data, int numSamples) noexcept
         data[i] = sanitizeSample (data[i]);
 }
 
-/** sanitize() followed by the peak magnitude of the cleaned block (SIMD min/max scan). */
+/**
+ * sanitize() and the peak magnitude of the block in a single pass. The peak is taken from the
+ * input as received (like AudioBuffer::getMagnitude before cleaning): +-Inf report Inf, so the
+ * meters still show a clip, and NaN counts as 0. It is computed on the bit patterns: for
+ * non-NaN floats |x| orders like its 31-bit pattern, and an integer max reduction vectorises.
+ */
 [[nodiscard]] inline float sanitizeAndPeak (float* data, int numSamples) noexcept
 {
-    if (numSamples <= 0)
-        return 0.0f;
-    sanitize (data, numSamples);
-    const auto range = juce::FloatVectorOperations::findMinAndMax (data, numSamples);
-    return juce::jmax (-range.getStart(), range.getEnd());
+    // Signed 32-bit: every |x| pattern (<= 0x7fffffff) is a non-negative int32, and a signed
+    // max reduction vectorises on plain SSE2 (an unsigned one needs SSE4.1).
+    constexpr std::int32_t absMask = 0x7fffffff, infBits = 0x7f800000;
+    std::int32_t peakBits = 0;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float x = data[i];
+        const std::int32_t a = std::bit_cast<std::int32_t> (x) & absMask;
+        const std::int32_t m = a > infBits ? 0 : a;   // NaN -> 0
+        peakBits = m > peakBits ? m : peakBits;
+        data[i] = sanitizeSample (x);
+    }
+    return std::bit_cast<float> (peakBits);
 }
 
 } // namespace sunwave

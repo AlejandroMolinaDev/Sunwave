@@ -130,28 +130,46 @@ paso del control. Hay un test que simula ese residuo.
 
 ## D-020 — Pasada de optimización de CPU sin cambio de audio · F1 · aceptada
 **Regla:** ninguna optimización puede cambiar un solo bit de la salida. Se verifica con
-`tools/bench/SunwaveBench --dump`: se generan 11 escenarios deterministas (rampas,
-automatización con bloques aleatorios, bloques grandes, mono→estéreo, NaN/Inf/denormales,
-un módulo latente encendiéndose y apagándose, un módulo guiado por PPQ con loop y otros
-sample rates). La salida se compara byte a byte (`cmp`) contra la misma herramienta
-compilada sobre el commit anterior.
+`tools/bench/SunwaveBench --dump`, que genera 14 escenarios deterministas:
+- rampas y automatización con bloques aleatorios
+- bloques más grandes que los anunciados, mono→estéreo y mono→mono
+- NaN/Inf/denormales, incluida una cama densa de denormales con MIX 100 % y rampas que
+  terminan en 0 dB a mitad de bloque
+- un módulo latente encendiéndose y apagándose
+- una cadena de 3 slots (módulo con cola, latente y simple) con fades cruzados, en mono y
+  en estéreo
+- un módulo guiado por PPQ con loop, y 44.1 y 96 kHz
+
+La salida se compara byte a byte (`cmp`) contra la misma herramienta compilada sobre el
+commit anterior (42b35c6). Resultado: idéntica.
 
 Cambios:
 - **Sanitize sin ramas** (`sanitizeSample`, una selección): el compilador lo vectoriza; la
-  versión anterior no podía por el flujo de control. Se aplica una sola vez por bloque
-  del host junto con la medición de pico (`sanitizeAndPeak`), así que hay 2 pasadas por
-  bloque en lugar de 4.
+  versión anterior no podía por el flujo de control. `sanitizeAndPeak` hace sanitize y la
+  medición de pico en **una sola pasada vectorizada**: el máximo se calcula sobre los
+  patrones de bits como enteros con signo, porque así vectoriza en SSE2 base. Se aplica una
+  vez por bloque del host a la entrada y una a la salida, así que hay 2 pasadas por bloque
+  en lugar de 4 por trozo. El medidor conserva su semántica anterior (pico de la entrada
+  tal como llega; Inf marca clip y NaN cuenta como 0).
 - **Rampas de suavizado** (`GainStage`, `DryWetMixer`, fades de `ModuleSlot`): la secuencia
-  de valores se genera una vez por muestra en trozos de 64 sobre la pila y se aplica a
-  todos los canales con bucles vectorizables. Antes se recalculaba por canal, en serie.
+  se genera una vez por muestra en trozos de 64 sobre la pila y se aplica a todos los
+  canales con bucles vectorizables. Antes se recalculaba por canal, en serie.
 - **`DryDelay`**: historial lineal doble en lugar de un buffer circular muestra a muestra.
   Cada bloque se resuelve con 3 copias de memoria. `write()` actualiza el estado sin copiar
-  la salida (slot encendido con latencia).
+  la salida. Coste O(n), u O(delay) si el bloque es más corto que el retardo.
 - **Scratch compartido** en `SignalChain`: un único buffer de crossfade para todos los
-  slots en lugar de uno por módulo (≈8 × bloque × canales menos con la cadena completa) y
-  mejor localidad de caché.
+  slots en lugar de uno por módulo, y mejor localidad de caché.
 - **Dirty flag** en `GainStage::setTargetDb`: `std::pow` solo se llama cuando el valor
   cambia.
 - Se mantienen sin cambios a propósito: el suavizador en serie (una rampa en forma cerrada
   cambiaría los bits), la precisión double del transporte y el comportamiento de los
   denormales bajo DAZ (ver `Sanitize.h`).
+
+**Hallazgo de la revisión, corregido:** la primera versión saltaba `x *= 1.0f` en el resto
+de un bloque donde una rampa terminaba exactamente en 0 dB. Bajo DAZ/FTZ esa
+multiplicación anula los denormales, así que esos bits cambiaban (era inaudible, por
+debajo de −750 dB, pero rompía la regla). Ahora el atajo de ganancia unitaria solo se
+toma para bloques completos. Lo cubren:
+- un test que compara con el algoritmo original bajo DAZ (con la mutación falla);
+- el escenario de denormales densos del volcado dorado (con la mutación difiere en
+  860 bytes).

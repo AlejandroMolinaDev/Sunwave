@@ -50,6 +50,9 @@ public:
 
     void process (const AudioView& io) noexcept
     {
+        if (io.numChannels <= 0)
+            return;   // nothing to scale: the smoother does not advance (as before)
+
         int start = 0;
         const int n = io.numSamples;
 
@@ -75,9 +78,12 @@ public:
             return;
 
         // Constant gain (also the rest of a block in which the ramp ended: x * g with the
-        // settled g is exactly what next() would have produced).
+        // settled g is exactly what next() would have produced). The unity shortcut is only
+        // taken for whole blocks: inside a block where a ramp to 1.0 just ended, x * 1.0f is
+        // still applied, because under DAZ/FTZ that multiply flushes denormals and skipping it
+        // would change those output bits.
         const float g = smoother.getCurrent();
-        if (exactlyEqual (g, 1.0f))
+        if (start == 0 && exactlyEqual (g, 1.0f))
             return;
         for (int c = 0; c < io.numChannels; ++c)
         {

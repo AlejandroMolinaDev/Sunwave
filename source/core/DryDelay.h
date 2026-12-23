@@ -14,6 +14,10 @@ namespace sunwave
  * history buffer (double-buffered), so a block is delayed with three block copies
  * (memcpy/memmove) and no per-sample work. The result is exactly
  * out[t] = in[t - delay]. Memory is allocated in prepare() only.
+ *
+ * Cost: O(n) per block when n >= delay; when the block is shorter than the delay it is
+ * O(delay) (the history is shifted). Fine for the few-sample/one-millisecond latencies
+ * used here; revisit if a long delay meets tiny host blocks (e.g. 16 samples).
  */
 class DryDelay
 {

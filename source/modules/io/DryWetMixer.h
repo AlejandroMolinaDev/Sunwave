@@ -48,6 +48,9 @@ public:
     /** Blends the stored dry block into the wet block (in place). */
     void mix (const AudioView& io) noexcept
     {
+        if (io.numChannels <= 0)
+            return;   // the smoother does not advance without channels (as before)
+
         const int n = io.numSamples;
         if (! smoother.isSmoothing())
         {
