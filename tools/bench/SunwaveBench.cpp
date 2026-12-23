@@ -223,8 +223,9 @@ namespace
                     std::copy (source.getReadPointer (c), source.getReadPointer (c) + bc.hostBlock, block.getWritePointer (c));
                 if (bc.automateEveryBlock)
                 {
-                    mixParam->setValue ((b & 1) != 0 ? 0.3f : 0.7f);
-                    inParam->setValue ((b & 1) != 0 ? 0.45f : 0.55f);
+                    // Notifying write: updates the APVTS raw values the processor reads.
+                    mixParam->setValueNotifyingHost ((b & 1) != 0 ? 0.3f : 0.7f);
+                    inParam->setValueNotifyingHost ((b & 1) != 0 ? 0.45f : 0.55f);
                 }
                 if (slot != nullptr && bc.toggleEverySamples > 0)
                 {
