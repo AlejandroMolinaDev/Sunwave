@@ -3,6 +3,7 @@
 #include "core/DryDelay.h"
 #include "core/Module.h"
 #include "core/Smoothing.h"
+#include "core/dsp/FirOversampler.h"
 #include "core/dsp/Svf.h"
 #include "modules/wave/WaveShapers.h"
 
@@ -99,7 +100,8 @@ private:
                         const std::array<double, 5>& glassW, bool varying) noexcept;
     void primeCurve (Curve c, const BiasedCurve& bc) noexcept;
 
-    std::unique_ptr<juce::dsp::Oversampling<float>> os;
+    dsp::FirOversampler os;
+    bool prepared = false;
     std::vector<Channel> channels;
     DryDelay padding;
     double baseRate = 48000.0, osRate = 96000.0, filterLatencySamples = 0.0;

@@ -5,11 +5,14 @@
 #include "core/Sanitize.h"
 #include "core/SignalChain.h"
 #include "midi/MidiState.h"
+#include "core/dsp/FirOversampler.h"
 #include "modules/io/DryWetMixer.h"
 #include "modules/io/GainStage.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -306,5 +309,46 @@ TEST_CASE ("DryWetMixer under DAZ/FTZ with denormal input matches the original b
         std::copy (wet.begin(), wet.end(), input.begin());   // wet == input here
         mixer.mix (io);
         REQUIRE (std::memcmp (input.data(), expected.data(), sizeof (float) * static_cast<size_t> (n)) == 0);
+    }
+}
+
+TEST_CASE ("The oversampler matches JUCE's bit for bit, whatever the block size", "[wave][optim]")
+{
+    for (int log2 : { 1, 2 })
+    {
+        CAPTURE (log2);
+        juce::dsp::Oversampling<float> reference (2, static_cast<size_t> (log2), juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, false);
+        reference.initProcessing (512);
+        dsp::FirOversampler own;
+        own.prepare (2, log2, 512);
+        CHECK (own.latency() == Catch::Approx (static_cast<double> (reference.getLatencyInSamples())).margin (1.0e-6));
+        juce::Random random (7);
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            for (const int n : { 512, 1, 31, 32, 33, 128, 7, 500, 64, 3 })
+            {
+                CAPTURE (pass, n);
+                juce::AudioBuffer<float> a (2, n);
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < n; ++i)
+                        a.setSample (c, i, 2.0f * random.nextFloat() - 1.0f);
+                juce::AudioBuffer<float> b (a);
+                juce::dsp::AudioBlock<float> block (a);
+                auto up = reference.processSamplesUp (block);
+                for (int c = 0; c < 2; ++c)
+                {
+                    own.up (c, b.getReadPointer (c), n);
+                    CHECK (std::memcmp (up.getChannelPointer (static_cast<size_t> (c)), own.channel (c), sizeof (float) * static_cast<size_t> (n << log2)) == 0);
+                }
+                reference.processSamplesDown (block);
+                for (int c = 0; c < 2; ++c)
+                {
+                    own.down (c, b.getWritePointer (c), n);
+                    CHECK (std::memcmp (a.getReadPointer (c), b.getReadPointer (c), sizeof (float) * static_cast<size_t> (n)) == 0);
+                }
+            }
+            reference.reset();
+            own.reset();
+        }
     }
 }

@@ -71,11 +71,9 @@ void WaveEngine::prepare (double baseSampleRate, int maxBlock, int numChannels, 
     numCh = std::max (1, numChannels);
     osRate = baseRate * static_cast<double> (1 << factorLog2);
 
-    os = std::make_unique<juce::dsp::Oversampling<float>> (static_cast<size_t> (numCh), static_cast<size_t> (factorLog2),
-                                                            juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple,
-                                                            true /* max quality */, false /* our own integer padding */);
-    os->initProcessing (static_cast<size_t> (maxBlock));
-    filterLatencySamples = static_cast<double> (os->getLatencyInSamples());
+    os.prepare (numCh, factorLog2, maxBlock);
+    prepared = true;
+    filterLatencySamples = os.latency();
 
     channels.assign (static_cast<size_t> (numCh), Channel {});
     for (auto& ch : channels)
@@ -119,8 +117,7 @@ void WaveEngine::setTargetLatency (int targetLatency)
 
 void WaveEngine::reset() noexcept
 {
-    if (os != nullptr)
-        os->reset();
+    os.reset();
     padding.reset();
     for (auto& ch : channels)
     {
@@ -399,13 +396,13 @@ void WaveEngine::applyDriveModulation (int baseIndex) noexcept
 void WaveEngine::process (const AudioView& io) noexcept
 {
     const int n = std::min (io.numSamples, maxBlockSize);
-    if (n <= 0 || os == nullptr)
+    if (n <= 0 || ! prepared)
         return;
 
-    juce::dsp::AudioBlock<float> block (io.channels, static_cast<size_t> (std::min (io.numChannels, numCh)), static_cast<size_t> (n));
-    auto osBlock = os->processSamplesUp (block);
-    const int nOs = static_cast<int> (osBlock.getNumSamples());
-    const int chans = static_cast<int> (osBlock.getNumChannels());
+    const int chans = std::min (io.numChannels, numCh);
+    const int nOs = n << factorLog2;
+    for (int c = 0; c < chans; ++c)
+        os.up (c, io.channel (c), n);
 
     // Curves that start running in this block are primed first (a Morph change arrives here).
     refreshNeeded();
@@ -461,7 +458,7 @@ void WaveEngine::process (const AudioView& io) noexcept
         for (int c = 0; c < chans; ++c)
         {
             auto& ch = channels[static_cast<size_t> (c)];
-            float* x = osBlock.getChannelPointer (static_cast<size_t> (c)) + start;
+            float* x = os.channel (c) + start;
             for (int i = 0; i < len; ++i)
             {
                 const double xi = x[i];
@@ -558,9 +555,10 @@ void WaveEngine::process (const AudioView& io) noexcept
     }
 
     for (int c = 0; c < chans; ++c)
-        padding.process (c, osBlock.getChannelPointer (static_cast<size_t> (c)), osBlock.getChannelPointer (static_cast<size_t> (c)), nOs);
-
-    os->processSamplesDown (block);
+    {
+        padding.process (c, os.channel (c), os.channel (c), nOs);
+        os.down (c, io.channel (c), n);
+    }
 }
 
 } // namespace sunwave::wave
