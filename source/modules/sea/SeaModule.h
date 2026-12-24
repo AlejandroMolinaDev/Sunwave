@@ -51,6 +51,7 @@ private:
     struct Filter { dsp::SvfState body, foam; };
     std::array<std::array<Filter, 2>, numSets> waves {};
     std::array<dsp::SvfCoeffs, numSets> bodyC, foamC;
+    std::array<double, numSets> bodyOctave {};   // glided cut-off of each wave
     std::array<float, numSets> bodyGain {}, foamGain {}, bodyStep {}, foamStep {};
     std::array<dsp::SvfState, 2> wind {}, far1 {}, far2 {}, rumble {};
     dsp::SvfCoeffs windC, farC, rumbleC;

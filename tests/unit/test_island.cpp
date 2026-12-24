@@ -486,3 +486,43 @@ TEST_CASE ("Switching an effect back on while its tail fades does not jump in le
     CHECK (before > 1.0e-6);
     CHECK (maxSecondDifference (y.getReadPointer (0), 309000, 313000) < 40.0 * std::max (before, after) * std::pow (twoPi * 200.0 / sr, 2.0) + 1.0e-6);
 }
+
+TEST_CASE ("ISLAND Strike: a held chord strikes when it starts, not on its beating", "[island]")
+{
+    struct Case { std::vector<double> notes; float sensitivity; int most; };
+    for (const auto& c : { Case { { 48, 57, 60, 64 }, 50.0f, 6 }, Case { { 45, 52, 55, 60 }, 50.0f, 12 }, Case { { 28 }, 50.0f, 1 }, Case { { 69 }, 80.0f, 2 } })
+    {
+        CAPTURE (c.notes[0], c.sensitivity);
+        TestHost host;
+        islandOn (host, 2.0f, 0.0f);
+        host.setParam (id::source, 1.0f);
+        host.setParam (id::islandDecay, 0.06f);
+        host.setParam (id::islandOctave, 2.0f);
+        host.setParam (id::islandSensitivity, c.sensitivity);
+        host.prepare (sr, 512);
+        juce::AudioBuffer<float> in (2, 384000);
+        in.clear();
+        for (int i = 4800; i < in.getNumSamples(); ++i)   // two detuned saws per note, 8 s
+        {
+            double x = 0.0;
+            for (double n : c.notes)
+                for (double detune : { -0.08, 0.08 })
+                    for (int h = 1; h <= 12; ++h)
+                        x += std::sin (twoPi * h * island::noteToHz (n + detune) * (i / sr + 0.013 * n)) / h;
+            for (int ch = 0; ch < 2; ++ch)
+                in.setSample (ch, i, static_cast<float> (0.12 * std::min (1.0, (i - 4800) / 480.0) * x / static_cast<double> (c.notes.size())));
+        }
+        const auto y = effectOf (host, in, [] (juce::MidiBuffer& m, int start, int)
+        {
+            if (start == 0)
+                m.addEvent (juce::MidiMessage::noteOn (1, 72, 0.8f), 0);
+        });
+        int strikes = 0;
+        for (int at = 480; at + 480 < y.getNumSamples(); at += 480)
+            if (y.getMagnitude (0, at, 480) > 3.0f * y.getMagnitude (0, at - 480, 480) + 0.003f)
+                ++strikes;
+        CAPTURE (strikes);
+        CHECK (strikes >= 1);
+        CHECK (strikes <= c.most);
+    }
+}

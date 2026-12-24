@@ -6,6 +6,7 @@
 #include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
 #include "ui/components/Text.h"
+#include "ui/components/TideScope.h"
 #include "ui/components/ValueKnob.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -50,8 +51,11 @@ public:
           slope (p.getState(), params::id::tideFilterSlope, "Slope",
                  utf8 ("SLOPE: pendiente del filtro. 12 dB es natural en pads y plucks; 24 dB corta m\xc3\xa1s y suena a synth anal\xc3\xb3gico.")),
           syncParam (p.getState().getRawParameterValue (params::id::tideSync)),
-          onParam (p.getState().getRawParameterValue (params::id::tideOn))
+          onParam (p.getState().getRawParameterValue (params::id::tideOn)),
+          scope (p)
     {
+        addAndMakeVisible (scope);
+        scope.setTooltip (utf8 ("VISOR: la forma del movimiento en un ciclo; el punto marca d\xc3\xb3nde va ahora. La cresta (a la izquierda) cae justo en el golpe."));
         for (auto* c : std::initializer_list<juce::Component*> { &power, &shape, &sync, &rate, &rateHz, &swing, &volume, &pan, &filter, &cutoff, &reso, &wave, &depth, &type, &slope })
             addAndMakeVisible (c);
         setOpaque (true);
@@ -64,6 +68,7 @@ public:
         const bool synced = syncParam->load (std::memory_order_relaxed) > 0.5f;
         rate.setVisible (synced);
         rateHz.setVisible (! synced);
+        scope.refresh();
         const bool on = onParam->load (std::memory_order_relaxed) > 0.5f;
         const int now = on ? juce::roundToInt (16.0f + 16.0f * juce::jlimit (-1.0f, 1.0f, processor.getTideValue())) : 0;
         if (now != level)
@@ -86,27 +91,30 @@ public:
         constexpr int grid = layout::grid;
         auto r = getLocalBounds();
         const int columnW = r.getWidth() / 4;
-        auto placeRow = [&r, columnW] (std::initializer_list<juce::Component*> row, int height)
-        {
-            auto area = r.removeFromTop (height);
-            for (auto* c : row)
-                c->setBounds (area.removeFromLeft (columnW));
-            r.removeFromTop (grid);
-        };
         auto top = r.removeFromTop (grid * 6);
         power.setBounds (top.removeFromLeft (grid * 9).withTrimmedTop (grid * 2));
         light = top.removeFromLeft (grid * 4).withTrimmedTop (grid * 2).withSizeKeepingCentre (grid * 2, grid * 2);
         sync.setBounds (top.removeFromRight (grid * 9).withTrimmedTop (grid * 2));
         top.removeFromRight (grid);
         shape.setBounds (top.removeFromRight (grid * 16));
+        r.removeFromTop (grid / 2);
+        scope.setBounds (r.removeFromTop (grid * 7));
         r.removeFromTop (grid);
 
-        rateHz.setBounds (r.withSize (columnW, grid * 11));
-        placeRow ({ &rate, &swing, &volume, &pan }, grid * 11);
-        rate.setBounds (rate.getBounds().withSizeKeepingCentre (columnW, grid * 6));
-        placeRow ({ &filter, &cutoff, &reso, &wave }, grid * 11);
-        depth.setBounds (r.withHeight (grid * 11).removeFromRight (columnW));
-        auto bottom = r.removeFromTop (grid * 6);
+        constexpr int rowH = grid * 10;
+        auto placeRow = [&r, columnW] (std::initializer_list<juce::Component*> row)
+        {
+            auto area = r.removeFromTop (rowH);
+            for (auto* c : row)
+                c->setBounds (area.removeFromLeft (columnW));
+        };
+        rateHz.setBounds (r.withSize (columnW, rowH));
+        placeRow ({ &rate, &swing, &volume, &pan });
+        rate.setBounds (rate.getBounds().withSizeKeepingCentre (columnW - grid, grid * 6));
+        placeRow ({ &filter, &cutoff, &reso, &wave });
+        auto bottom = r.removeFromTop (rowH);
+        depth.setBounds (bottom.removeFromRight (columnW));
+        bottom = bottom.withSizeKeepingCentre (bottom.getWidth(), grid * 6);
         type.setBounds (bottom.removeFromLeft (columnW + grid * 2));
         slope.setBounds (bottom.removeFromLeft (columnW));
     }
@@ -121,6 +129,7 @@ private:
     ChoiceBox type, slope;
     std::atomic<float>* syncParam = nullptr;
     std::atomic<float>* onParam = nullptr;
+    TideScope scope;
     juce::Rectangle<int> light;
     int level = 0;   // light brightness, 0 .. 32
 };

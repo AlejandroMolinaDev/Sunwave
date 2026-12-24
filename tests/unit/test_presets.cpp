@@ -154,6 +154,16 @@ TEST_CASE ("Preset browser: search, favourites, previous and next, A/B, locks", 
     r.manager.toggleAB();
     CHECK_THAT (r.value (id::shoreDecay), WithinAbs (decayB, 0.011));
 
+    // A scene and a preset never claim the same sound.
+    auto& own = r.host.proc->getPresets();
+    r.host.proc->applyScene (3);
+    CHECK (own.currentName() == "Cabana Night");
+    own.load (5);
+    CHECK (r.value (id::scene) == 0.0f);
+    const float feedback = r.value (id::echoFeedback);
+    r.host.proc->applyPendingScene();
+    CHECK (r.value (id::echoFeedback) == feedback);
+
     r.host.setParam (id::mix, 40.0f);
     r.host.proc->getLocks().set (id::mix, true);
     r.manager.step (1);

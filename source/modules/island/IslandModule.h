@@ -98,8 +98,10 @@ private:
     bool unknown = true;         // nothing heard yet: neither a pitch nor a chord
 
     // Attack detector and mallet.
-    std::array<double, 12> recent {};   // `fast` over the last 12 ms, one value per ms
+    static constexpr int nearest = 8, history = 30;   // ms
+    std::array<double, history> recent {};   // `fast` once per ms
     int recentPos = 0, recentCount = 0, recentLength = 48;
+    double recentMax = 0.0;                  // its maximum between 8 and 30 ms ago
     double fast = 0.0, slow = 0.0, fastAttack = 0.0, fastRelease = 0.0, slowCoeff = 0.0;
     int sinceStrike = 0, pendingStrike = 0;
     bool armed = true;

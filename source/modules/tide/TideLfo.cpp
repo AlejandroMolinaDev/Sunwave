@@ -135,6 +135,7 @@ void TideLfo::process (const TransportState& t, int first, int n, float* out) no
             }
         }
 
+        lastCycles = cycles;
         const double value = shapeValue (settings.shape, cycles, ramp);
         if (started && (changed || error > 4.0 * pps))
         {

@@ -135,6 +135,7 @@ void TideModule::process (const AudioView& io, const ProcessContext& ctx) noexce
                 x[i] *= stereo ? gain[i] * side[i] : gain[i];
         }
         uiValue.store (mod[n - 1], std::memory_order_relaxed);
+        uiCycles.store (lfo.cyclesNow(), std::memory_order_relaxed);
     }
 }
 

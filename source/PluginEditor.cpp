@@ -8,12 +8,11 @@
 namespace sunwave
 {
 
+using ui::utf8;
+
 namespace
 {
     constexpr int timerHz = 30;
-
-    const char* const idleFooter =
-        "Sunwave \xc2\xb7 Fase 3 (WAVE, BREEZE, TIDE, TONE, WIDTH). Pasa el mouse sobre un control para ver qu\xc3\xa9 hace.";
 
     juce::String fromUtf8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 
@@ -41,67 +40,141 @@ namespace
     }
 } // namespace
 
+// ------------------------------------------------------------------ SyncReadout
+SunwaveEditor::SyncReadout::SyncReadout (SunwaveAudioProcessor& p)
+    : juce::Button ("Sync"), processor (p), tideOn (p.getState().getRawParameterValue (params::id::tideOn))
+{
+    setTooltip (utf8 ("SYNC: tempo que llega de tu DAW; la luz pulsa con TIDE. Pulsa para ver posici\xc3\xb3n, MIDI, audio y latencia si algo no va a tempo."));
+}
+
+void SunwaveEditor::SyncReadout::refresh()
+{
+    const auto& s = processor.getUiSnapshot();
+    const double newBpm = s.bpm.load();
+    const bool nowPlaying = s.playing.load();
+    const int newLight = tideOn->load() > 0.5f ? juce::roundToInt (16.0f + 16.0f * juce::jlimit (-1.0f, 1.0f, processor.getTideValue())) : 0;
+    if (! juce::exactlyEqual (newBpm, bpm) || nowPlaying != playing || newLight != light)
+    {
+        bpm = newBpm;
+        playing = nowPlaying;
+        light = newLight;
+        repaint();
+    }
+}
+
+void SunwaveEditor::SyncReadout::paintButton (juce::Graphics& g, bool highlighted, bool)
+{
+    const auto& laf = static_cast<ui::SunwaveLookAndFeel&> (getLookAndFeel());
+    const auto& theme = laf.getTheme();
+    auto r = getLocalBounds();
+    g.setColour (getToggleState() ? theme.accent : theme.surface);
+    g.fillRect (r);
+    if (highlighted)
+    {
+        g.setColour (theme.text);
+        g.drawRect (r, 1);
+    }
+    const auto dot = r.removeFromRight (ui::layout::grid * 3).withSizeKeepingCentre (ui::layout::grid + 2, ui::layout::grid + 2).toFloat();
+    g.setColour (getToggleState() ? theme.background : theme.secondary.interpolatedWith (theme.accent, static_cast<float> (juce::jmax (0, light)) / 32.0f));
+    g.fillEllipse (dot);
+    r.removeFromLeft (ui::layout::grid);
+    g.setColour (getToggleState() ? theme.background : (playing ? theme.text : theme.secondary));
+    g.setFont (laf.getFonts().mediumBold);
+    g.drawText ("SYNC " + juce::String (bpm, 1) + " BPM", r, juce::Justification::centredLeft, false);
+}
+
+// ------------------------------------------------------------------ SunwaveEditor
 SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
     : AudioProcessorEditor (p),
       processor (p),
-      inputSlider (p.getState(), params::id::inputGain, "Input",
-                   fromUtf8 ("INPUT: ganancia de entrada (\xe2\x88\x92" "24 a +24 dB). Ajusta el nivel que entra a Sunwave; "
-                             "\xc3\xbasalo si tu synth llega muy bajo o muy fuerte antes de saturar con WAVE.")),
-      mixSlider (p.getState(), params::id::mix, "Mix",
-                 fromUtf8 ("MIX: mezcla global seca/procesada. 100 % = todo el efecto; 0 % = se\xc3\xb1" "al original exacta "
-                           "(alineada con la latencia). B\xc3\xa1jalo para usar Sunwave en paralelo.")),
-      outputSlider (p.getState(), params::id::outputGain, "Output",
-                    fromUtf8 ("OUTPUT: ganancia de salida (\xe2\x88\x92" "24 a +24 dB). Iguala el volumen con el plugin "
-                              "apagado para comparar de forma justa.")),
+      summer (p.getState(), params::id::summer, "Summer",
+               utf8 ("SUMMER: cu\xc3\xa1nto verano hay en total. Mueve a la vez ISLAND, BREEZE, TIDE, ECHO, SHORE y SEA sin cambiar el volumen. Automat\xc3\xadzalo hacia el drop; al 0 % los efectos desaparecen.")),
+      sunset (p.getState(), params::id::sunset, "Sunset",
+               utf8 ("SUNSET: de mediod\xc3\xad" "a a atardecer. Al subir, todo se vuelve m\xc3\xa1s c\xc3\xa1lido, oscuro y lento. S\xc3\xba" "belo en versos y puentes; b\xc3\xa1jalo en el coro.")),
+      waveDrive (p.getState(), params::id::waveDrive, "Wave",
+               utf8 ("WAVE (Drive): cu\xc3\xa1nta saturaci\xc3\xb3n. Necesita WAVE encendido en su pesta\xc3\xb1" "a.")),
+      islandMix (p.getState(), params::id::islandMix, "Island",
+               utf8 ("ISLAND (Mix): nivel de los resonadores tropicales. Necesita ISLAND encendido en su pesta\xc3\xb1" "a.")),
+      tideDepth (p.getState(), params::id::tideDepth, "Tide",
+               utf8 ("TIDE (Depth): cu\xc3\xa1nto movimiento al tempo, sobre todos sus destinos. Necesita TIDE encendido en su pesta\xc3\xb1" "a.")),
+      mix (p.getState(), params::id::mix, "Mix",
+               utf8 ("MIX: mezcla global. 100 % = todo el efecto; 0 % = tu sonido original exacto, alineado con la latencia. B\xc3\xa1jalo para usar Sunwave en paralelo.")),
+      source (p.getState(), params::id::source, "Source",
+               utf8 ("SOURCE: dile a Sunwave qu\xc3\xa9 le env\xc3\xad" "as (pluck, teclas, pad, lead, guitarra o voz) y ajusta por dentro cada efecto. No mueve tus perillas.")),
+      scene (p.getState(), params::id::scene, "Scene",
+               utf8 ("SCENE: un punto de partida completo, con m\xc3\xb3" "dulos y valores. Respeta tu tonalidad, tus ganancias y lo que hayas bloqueado con clic derecho.")),
+      key (p.getState(), params::id::islandKey, "Key",
+               utf8 ("KEY: tonalidad de tu canci\xc3\xb3n. ISLAND afina con ella sus resonadores. Usa LISTEN si no la sabes.")),
+      scale (p.getState(), params::id::islandScale, "Scale",
+               utf8 ("SCALE: escala de tu canci\xc3\xb3n. En reggaet\xc3\xb3n casi siempre es Minor; las pentat\xc3\xb3nicas nunca chocan con la voz.")),
+      tuning (p.getState(), params::id::islandTuning, "Notes from",
+               utf8 ("NOTES FROM: Follow sigue la melod\xc3\xad" "a de tu synth; Key usa tu tonalidad; MIDI toma las notas que env\xc3\xad" "es al plugin.")),
+      listen (p),
+      inputGain (p.getState(), params::id::inputGain, "Input",
+               utf8 ("INPUT: ganancia de entrada. Ajusta el nivel antes de los efectos si tu synth llega muy bajo o muy fuerte.")),
+      outputGain (p.getState(), params::id::outputGain, "Output",
+               utf8 ("OUTPUT: ganancia de salida. Iguala el volumen con el plugin apagado para comparar de forma justa.")),
       inputMeter ("IN", p.getUiSnapshot().inputPeak),
       outputMeter ("OUT", p.getUiSnapshot().outputPeak),
-      hostButton ("HOST", false,
-                  ui::utf8 ("HOST: tempo, posici\xc3\xb3n, MIDI y audio que llegan del DAW. \xc3\x81" "brelo cuando algo no vaya a tempo con tu dembow o para comprobar la latencia.")),
-      waveButton ("WAVE", true,
-                  ui::utf8 ("WAVE: saturador con visor. \xc3\x81" "brelo para dar cuerpo y brillo a plucks, leads y bajos tropicales o urbanos. El punto indica si est\xc3\xa1 encendido.")),
-      breezeButton ("BREEZE", true,
-                    ui::utf8 ("BREEZE: ensemble y cinta. \xc3\x81" "brelo para dar anchura y movimiento a pads, keys y plucks tropicales. El punto indica si est\xc3\xa1 encendido.")),
-      tideButton ("TIDE", true,
-                  ui::utf8 ("TIDE: movimiento al tempo del filtro, el volumen, el pan y el drive. \xc3\x81" "brelo para que tu synth respire con el dembow. El punto indica si est\xc3\xa1 encendido.")),
-      toneWidthButton (ui::utf8 ("TONE \xc2\xb7 WIDTH"), true,
-                       ui::utf8 ("TONE \xc2\xb7 WIDTH: color, brillo, anchura est\xc3\xa9reo y limitador. \xc3\x81" "brelo para los retoques finales del sonido. El punto indica si alguno est\xc3\xa1 encendido.")),
-      wavePanel (p),
-      breezePanel (p),
-      tidePanel (p),
-      toneWidthPanel (p),
-      waveOnParam (p.getState().getRawParameterValue (params::id::waveOn)),
-      breezeOnParam (p.getState().getRawParameterValue (params::id::breezeOn)),
-      tideOnParam (p.getState().getRawParameterValue (params::id::tideOn)),
-      toneOnParam (p.getState().getRawParameterValue (params::id::toneOn)),
-      widthOnParam (p.getState().getRawParameterValue (params::id::widthOn))
+      sync (p),
+      wavePanel (p), islandPanel (p), breezePanel (p), tidePanel (p), echoPanel (p), shorePanel (p), seaPanel (p), tonePanel (p),
+      browser (p),
+      presetBar (p)
 {
     // Read the saved scale first: setResizeLimits() below triggers resized().
     const float savedScale = juce::jlimit (ui::layout::minScale, ui::layout::maxScale, processor.getUiScale());
 
+    lookAndFeel.setTheme (ui::themes::byName (p.getPresets().settings().theme()));
     setLookAndFeel (&lookAndFeel);
     tooltipWindow.setLookAndFeel (&lookAndFeel);
 
-    inputMeter.setTooltip (fromUtf8 ("Medidor de entrada (pico, dBFS). La marca roja indica clip."));
-    outputMeter.setTooltip (fromUtf8 ("Medidor de salida (pico, dBFS). La marca roja indica clip."));
-    hostInfo.setTooltip (fromUtf8 ("Lo que Sunwave recibe del DAW: tempo, posici\xc3\xb3n, MIDI y audio. "
-                                   "Sirve para verificar la sincron\xc3\xad" "a en FL Studio."));
+    struct TabInfo { const char* title; const char* power; juce::String tooltip; };
+    const TabInfo info[numModuleTabs] {
+        { "WAVE", params::id::waveOn, utf8 ("WAVE: saturador con visor. \xc3\x81" "brelo para dar cuerpo y brillo a plucks, leads y bajos. El punto indica si est\xc3\xa1 encendido.") },
+        { "ISLAND", params::id::islandOn, utf8 ("ISLAND: resonadores que suenan a steel pan, marimba, kalimba o bamb\xc3\xba. \xc3\x81" "brelo para convertir cualquier pluck en un instrumento tropical. El punto indica si est\xc3\xa1 encendido.") },
+        { "BREEZE", params::id::breezeOn, utf8 ("BREEZE: ensemble y cinta. \xc3\x81" "brelo para dar anchura y movimiento a pads, keys y plucks. El punto indica si est\xc3\xa1 encendido.") },
+        { "TIDE", params::id::tideOn, utf8 ("TIDE: movimiento al tempo del filtro, el volumen, el paneo y el drive. \xc3\x81" "brelo para que tu synth respire con el dembow. El punto indica si est\xc3\xa1 encendido.") },
+        { "ECHO", params::id::echoOn, utf8 ("ECHO: eco limpio, de cinta o dub. \xc3\x81" "brelo para llenar los huecos de una melod\xc3\xad" "a. El punto indica si est\xc3\xa1 encendido.") },
+        { "SHORE", params::id::shoreOn, utf8 ("SHORE: reverb con cuatro lugares, de la playa abierta a la cueva. \xc3\x81" "brelo para situar tu sonido. El punto indica si est\xc3\xa1 encendido.") },
+        { "SEA", params::id::seaOn, utf8 ("SEA: olas y viento generados. \xc3\x81" "brelo para intros, puentes y finales. El punto indica si est\xc3\xa1 encendido.") },
+        { "TONE", params::id::toneOn, utf8 ("TONE: color, brillo, anchura est\xc3\xa9reo y limitador. \xc3\x81" "brelo para los retoques finales. El punto indica si est\xc3\xa1 encendido.") },
+    };
+    for (int i = 0; i < numModuleTabs; ++i)
+    {
+        const auto k = static_cast<size_t> (i);
+        tabs[k] = std::make_unique<ui::TabButton> (info[i].title, true, info[i].tooltip);
+        tabs[k]->onClick = [this, i] { showTab (i); };
+        powers[k].push_back (p.getState().getRawParameterValue (info[i].power));
+        content.addAndMakeVisible (*tabs[k]);
+    }
+    powers[toneTab].push_back (p.getState().getRawParameterValue (params::id::widthOn));
 
-    for (auto* c : std::initializer_list<juce::Component*> { &inputSlider, &mixSlider, &outputSlider,
-                                                             &inputMeter, &outputMeter, &hostButton,
-                                                             &waveButton, &breezeButton, &tideButton, &toneWidthButton })
+    inputMeter.setTooltip (utf8 ("IN: nivel de entrada (pico). El cuadro del final se pone rojo si hay clip."));
+    outputMeter.setTooltip (utf8 ("OUT: nivel de salida (pico). El cuadro del final se pone rojo si hay clip."));
+    hostInfo.setTooltip (utf8 ("Lo que Sunwave recibe del DAW: tempo, posici\xc3\xb3n, MIDI y audio. Sirve para verificar la sincron\xc3\xad" "a."));
+    sync.onClick = [this] { showTab (currentTab == hostTab ? tabBefore : hostTab); };
+
+    // Choosing the scene that is already selected applies it again.
+    scene.getBox().onChange = [this] { processor.applyScene (scene.getBox().getSelectedItemIndex()); };
+
+    for (const auto& t : { ui::themes::sand(), ui::themes::nightSwim(), ui::themes::highContrast() })
+        themeBox.addItem (t.name, themeBox.getNumItems() + 1);
+    themeBox.setText (lookAndFeel.getTheme().name, juce::dontSendNotification);
+    themeBox.setTooltip (utf8 ("THEME: colores de la ventana. Sand es claro, Night Swim es oscuro y High Contrast es para verlo desde lejos. Vale para todos tus proyectos."));
+    themeBox.onChange = [this] { setTheme (themeBox.getText()); };
+
+    presetBar.onBrowse = [this] { showTab (currentTab == presetsTab ? tabBefore : presetsTab); };
+    presetBar.onChange = [this] { if (currentTab == presetsTab) browser.open(); };
+    browser.onChange = [this] { const auto keep = std::exchange (presetBar.onChange, nullptr); presetBar.refresh(); presetBar.onChange = keep; };
+    browser.onMessage = [this] (const juce::String& text) { showMessage (text); };
+    listen.onMessage = [this] (const juce::String& text) { showMessage (text); };
+
+    for (auto* c : std::initializer_list<juce::Component*> { &summer, &sunset, &waveDrive, &islandMix, &tideDepth, &mix, &source, &scene, &key, &scale,
+                                                             &tuning, &listen, &inputGain, &outputGain, &inputMeter, &outputMeter, &sync, &themeBox, &presetBar })
         content.addAndMakeVisible (c);
-    for (auto* c : std::initializer_list<juce::Component*> { &hostInfo, &wavePanel, &breezePanel, &tidePanel, &toneWidthPanel })
-        content.addChildComponent (c);
-
-    hostButton.onClick = [this] { showTab (hostTab); };
-    waveButton.onClick = [this] { showTab (waveTab); };
-    breezeButton.onClick = [this] { showTab (breezeTab); };
-    tideButton.onClick = [this] { showTab (tideTab); };
-    toneWidthButton.onClick = [this] { showTab (toneWidthTab); };
+    for (int i = 0; i < numTabs; ++i)
+        content.addChildComponent (page (i));
     addAndMakeVisible (content);
-
-    idleFooterText = fromUtf8 (idleFooter);
-    footerText = idleFooterText;
 
     setResizable (true, true);
     setResizeLimits (juce::roundToInt (ui::layout::baseWidth * ui::layout::minScale),
@@ -114,17 +187,36 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
     setSize (juce::roundToInt (ui::layout::baseWidth * savedScale), juce::roundToInt (ui::layout::baseHeight * savedScale));
     constructed = true;
 
+    footerText = idleText();
     updateHostInfo();
     updatePowerDots();
     showTab (currentTab);
+    sync.refresh();
     startTimerHz (timerHz);
 }
 
 SunwaveEditor::~SunwaveEditor()
 {
     stopTimer();
+    processor.getKeyListener().cancel();
     tooltipWindow.setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
+}
+
+juce::Component& SunwaveEditor::page (int index)
+{
+    juce::Component* const pages[numTabs] { &wavePanel, &islandPanel, &breezePanel, &tidePanel, &echoPanel, &shorePanel, &seaPanel, &tonePanel, &hostInfo, &browser };
+    return *pages[juce::jlimit (0, numTabs - 1, index)];
+}
+
+void SunwaveEditor::setTheme (const juce::String& name)
+{
+    lookAndFeel.setTheme (ui::themes::byName (name));
+    processor.getPresets().settings().setTheme (name);
+    themeBox.setText (lookAndFeel.getTheme().name, juce::dontSendNotification);
+    sendLookAndFeelChange();
+    tooltipWindow.sendLookAndFeelChange();
+    repaint();
 }
 
 void SunwaveEditor::paint (juce::Graphics& g)
@@ -134,54 +226,72 @@ void SunwaveEditor::paint (juce::Graphics& g)
 
 void SunwaveEditor::resized()
 {
-    const float scale = static_cast<float> (getWidth()) / static_cast<float> (ui::layout::baseWidth);
+    const float zoom = static_cast<float> (getWidth()) / static_cast<float> (ui::layout::baseWidth);
     content.setBounds (0, 0, ui::layout::baseWidth, ui::layout::baseHeight);
-    content.setTransform (juce::AffineTransform::scale (scale));
+    content.setTransform (juce::AffineTransform::scale (zoom));
     if (constructed)
-        processor.setUiScale (scale);
+        processor.setUiScale (zoom);
 }
 
 void SunwaveEditor::Content::resized()
 {
     using namespace ui::layout;
+    auto& o = owner;
     auto r = getLocalBounds();
-    owner.headerArea = r.removeFromTop (grid * 6);
-    owner.footerArea = r.removeFromBottom (grid * 4);
+    o.headerArea = r.removeFromTop (grid * 5);
+    o.footerArea = r.removeFromBottom (grid * 4);
+    o.themeBox.setBounds (o.headerArea.withTrimmedRight (grid * 2).removeFromRight (grid * 18).withSizeKeepingCentre (grid * 18, grid * 3));
     r.reduce (grid * 2, grid);
 
-    auto left = r.removeFromLeft (grid * 46);   // meters + three sliders; the tabs take the rest
+    auto left = r.removeFromLeft (grid * 60);
     r.removeFromLeft (grid * 2);
     auto right = r;
 
-    const int sliderW = grid * 10;
-    const int meterW = grid * 6;
-    owner.inputMeter.setBounds (left.removeFromLeft (meterW));
-    left.removeFromLeft (grid);
-    owner.inputSlider.setBounds (left.removeFromLeft (sliderW));
-    left.removeFromLeft (grid);
-    owner.mixSlider.setBounds (left.removeFromLeft (sliderW));
-    left.removeFromLeft (grid);
-    owner.outputSlider.setBounds (left.removeFromLeft (sliderW));
-    left.removeFromLeft (grid);
-    owner.outputMeter.setBounds (left.removeFromLeft (meterW));
+    // --- left, from the bottom up
+    auto meters = left.removeFromBottom (grid * 9);
+    o.inputGain.setBounds (meters.removeFromLeft (grid * 10));
+    o.outputGain.setBounds (meters.removeFromRight (grid * 10));
+    meters.reduce (grid, 0);
+    o.sync.setBounds (meters.removeFromTop (grid * 4));
+    meters.removeFromTop (grid);
+    o.inputMeter.setBounds (meters.removeFromTop (grid + 4));
+    meters.removeFromTop (grid);
+    o.outputMeter.setBounds (meters.removeFromTop (grid + 4));
+    left.removeFromBottom (grid);
 
-    auto tabs = right.removeFromTop (grid * 4);
-    owner.hostButton.setBounds (tabs.removeFromLeft (grid * 7));
-    tabs.removeFromLeft (grid);
-    owner.waveButton.setBounds (tabs.removeFromLeft (grid * 10));
-    tabs.removeFromLeft (grid);
-    owner.breezeButton.setBounds (tabs.removeFromLeft (grid * 11));
-    tabs.removeFromLeft (grid);
-    owner.tideButton.setBounds (tabs.removeFromLeft (grid * 9));
-    tabs.removeFromLeft (grid);
-    owner.toneWidthButton.setBounds (tabs);
-    right.removeFromTop (grid);
+    auto keys = left.removeFromBottom (grid * 6);
+    o.key.setBounds (keys.removeFromLeft (grid * 10));
+    o.scale.setBounds (keys.removeFromLeft (grid * 23));
+    o.tuning.setBounds (keys.removeFromLeft (grid * 14));
+    o.listen.setBounds (keys.withTrimmedTop (grid * 2).reduced (grid / 2, 0));
+    left.removeFromBottom (grid);
 
-    owner.hostInfo.setBounds (right);
-    owner.wavePanel.setBounds (right);
-    owner.breezePanel.setBounds (right);
-    owner.tidePanel.setBounds (right);
-    owner.toneWidthPanel.setBounds (right);
+    auto choices = left.removeFromBottom (grid * 6);
+    o.source.setBounds (choices.removeFromLeft (choices.getWidth() / 2));
+    o.scene.setBounds (choices);
+    left.removeFromBottom (grid);
+
+    const int sliderW = left.getWidth() / 6;
+    for (auto* s : { &o.summer, &o.sunset, &o.waveDrive, &o.islandMix, &o.tideDepth, &o.mix })
+        s->setBounds (left.removeFromLeft (sliderW));
+
+    // --- right
+    constexpr int gap = grid / 2, tabH = grid * 3 + gap;
+    const int tabW = (right.getWidth() - 3 * gap) / 4;
+    for (int row = 0; row < 2; ++row)
+    {
+        auto line = right.removeFromTop (tabH);
+        for (int i = 0; i < 4; ++i)
+        {
+            o.tabs[static_cast<size_t> (4 * row + i)]->setBounds (line.removeFromLeft (tabW));
+            line.removeFromLeft (gap);
+        }
+        right.removeFromTop (row == 0 ? gap : grid);
+    }
+    o.presetBar.setBounds (right.removeFromBottom (grid * 4));
+    right.removeFromBottom (grid);
+    for (int i = 0; i < numTabs; ++i)
+        o.page (i).setBounds (right);
 }
 
 void SunwaveEditor::Content::paint (juce::Graphics& g)
@@ -190,7 +300,6 @@ void SunwaveEditor::Content::paint (juce::Graphics& g)
     const auto& fonts = owner.lookAndFeel.getFonts();
     using namespace ui::layout;
 
-    // Header: product name left, version / format / theme right.
     if (g.clipRegionIntersects (owner.headerArea))
     {
         auto header = owner.headerArea.reduced (grid * 2, 0);
@@ -199,21 +308,18 @@ void SunwaveEditor::Content::paint (juce::Graphics& g)
         g.drawText ("SUNWAVE", header, juce::Justification::centredLeft, false);
         g.setColour (theme.secondary);
         g.setFont (fonts.mediumRegular);
-        g.drawText (juce::String ("v") + SUNWAVE_VERSION_STRING + "   " + owner.processor.getFormatName()
-                        + "   Theme: " + theme.name,
-                    header, juce::Justification::centredRight, false);
+        g.drawText (juce::String ("v") + SUNWAVE_VERSION_STRING + "   " + owner.processor.getFormatName(),
+                    header.withTrimmedRight (grid * 20), juce::Justification::centredRight, false);
         g.setColour (theme.surface);
         g.fillRect (owner.headerArea.withTop (owner.headerArea.getBottom() - 1));
     }
-
-    // Footer: contextual description.
     if (g.clipRegionIntersects (owner.footerArea))
     {
         g.setColour (theme.surface);
         g.fillRect (owner.footerArea.withHeight (1));
         g.setColour (theme.text);
         g.setFont (fonts.mediumRegular);
-        g.drawFittedText (owner.footerText, owner.footerArea.reduced (grid * 2, 0), juce::Justification::centredLeft, 2);
+        g.drawFittedText (owner.footerText, owner.footerArea.reduced (grid * 2, 0), juce::Justification::centredLeft, 2, 0.8f);
     }
 }
 
@@ -221,62 +327,93 @@ void SunwaveEditor::timerCallback()
 {
     // Meters tick even while hidden (a few atomics, cheap): it keeps draining the
     // peaks, so a re-shown window never displays a stale level or clip mark.
-    const int channels = processor.getTotalNumOutputChannels();
-    inputMeter.setNumChannels (channels);
-    outputMeter.setNumChannels (channels);
+    inputMeter.setNumChannels (processor.getTotalNumInputChannels());
+    outputMeter.setNumChannels (processor.getTotalNumOutputChannels());
     inputMeter.tick();
     outputMeter.tick();
+    listen.refresh();   // finishes a recording even if the window is hidden
 
     if (! isShowing())
         return;   // nobody can see the readouts or the footer
 
+    sync.refresh();
     updatePowerDots();
     refreshVisibleTab();
+    presetBar.follow();   // scenes, project loads and automation change it from outside
     updateFooter();
 }
 
 void SunwaveEditor::showTab (int index)
 {
-    currentTab = juce::jlimit (0, numTabs - 1, index);
-    hostInfo.setVisible (currentTab == hostTab);
-    wavePanel.setVisible (currentTab == waveTab);
-    breezePanel.setVisible (currentTab == breezeTab);
-    tidePanel.setVisible (currentTab == tideTab);
-    toneWidthPanel.setVisible (currentTab == toneWidthTab);
-    hostButton.setToggleState (currentTab == hostTab, juce::dontSendNotification);
-    waveButton.setToggleState (currentTab == waveTab, juce::dontSendNotification);
-    breezeButton.setToggleState (currentTab == breezeTab, juce::dontSendNotification);
-    tideButton.setToggleState (currentTab == tideTab, juce::dontSendNotification);
-    toneWidthButton.setToggleState (currentTab == toneWidthTab, juce::dontSendNotification);
+    index = juce::jlimit (0, numTabs - 1, index);
+    if (currentTab < numModuleTabs)
+        tabBefore = currentTab;
+    currentTab = index;
+    if (index == presetsTab)
+        browser.open();
+    for (int i = 0; i < numTabs; ++i)
+        page (i).setVisible (i == index);
+    for (int i = 0; i < numModuleTabs; ++i)
+        tabs[static_cast<size_t> (i)]->setToggleState (i == index, juce::dontSendNotification);
+    sync.setToggleState (index == hostTab, juce::dontSendNotification);
     refreshVisibleTab();
 }
 
 void SunwaveEditor::refreshVisibleTab()
 {
-    if (currentTab == hostTab)
-        updateHostInfo();
-    else if (currentTab == waveTab)
-        wavePanel.refresh();
-    else if (currentTab == tideTab)
-        tidePanel.refresh();
-    else if (currentTab == toneWidthTab)
-        toneWidthPanel.refresh();
+    switch (currentTab)
+    {
+        case waveTab:   wavePanel.refresh(); break;
+        case islandTab: islandPanel.refresh(); break;
+        case tideTab:   tidePanel.refresh(); break;
+        case echoTab:   echoPanel.refresh(); break;
+        case shoreTab:  shorePanel.refresh(); break;
+        case seaTab:    seaPanel.refresh(); break;
+        case toneTab:   tonePanel.refresh(); break;
+        case hostTab:   updateHostInfo(); break;
+        default: break;
+    }
 }
 
 void SunwaveEditor::updatePowerDots()
 {
-    const auto on = [] (const std::atomic<float>* a) { return a->load (std::memory_order_relaxed) > 0.5f; };
-    waveButton.setPowered (on (waveOnParam));
-    breezeButton.setPowered (on (breezeOnParam));
-    tideButton.setPowered (on (tideOnParam));
-    toneWidthButton.setPowered (on (toneOnParam) || on (widthOnParam));
+    for (size_t i = 0; i < tabs.size(); ++i)
+    {
+        bool on = false;
+        for (const auto* p : powers[i])
+            on = on || p->load (std::memory_order_relaxed) > 0.5f;
+        tabs[i]->setPowered (on);
+    }
+}
+
+void SunwaveEditor::showMessage (const juce::String& text)
+{
+    message = text;
+    messageTicks = 6 * timerHz;
+    updateFooter();
+}
+
+/** With nothing under the mouse: the description of the preset, or of the scene. */
+juce::String SunwaveEditor::idleText() const
+{
+    const auto& presetManager = processor.getPresets();
+    if (const auto text = presetManager.currentDescription(); text.isNotEmpty())
+        return presetManager.currentName() + ": " + text;
+    const int index = juce::roundToInt (processor.getState().getRawParameterValue (params::id::scene)->load());
+    if (index >= 1 && index <= static_cast<int> (presets::factoryScenes().size()))
+    {
+        const auto& s = presets::factoryScenes()[static_cast<size_t> (index - 1)];
+        return juce::String (s.name) + ": " + fromUtf8 (s.description);
+    }
+    return utf8 ("Elige una SCENE o un preset para empezar. Pasa el mouse sobre un control para ver qu\xc3\xa9 hace.");
 }
 
 void SunwaveEditor::updateFooter()
 {
-    auto text = tooltipUnderMouse (*this);
+    auto text = messageTicks > 0 ? message : tooltipUnderMouse (*this);
+    messageTicks = juce::jmax (0, messageTicks - 1);
     if (text.isEmpty())
-        text = idleFooterText;
+        text = idleText();
     if (text != footerText)
     {
         footerText = text;

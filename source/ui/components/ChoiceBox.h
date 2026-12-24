@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/SunwaveLookAndFeel.h"
+#include "ui/components/ControlMenu.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -13,17 +14,19 @@ namespace sunwave::ui
 class ChoiceBox final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    ChoiceBox (juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
-               const juce::String& label, const juce::String& tooltipEs)
-        : caption (label.toUpperCase())
+    ChoiceBox (juce::AudioProcessorValueTreeState& s, const juce::String& id, const juce::String& label, const juce::String& tooltipEs)
+        : box (s, id), caption (label.toUpperCase())
     {
-        if (auto* param = state.getParameter (paramId))
+        if (auto* param = s.getParameter (id))
             box.addItemList (param->getAllValueStrings(), 1);
         setTooltip (tooltipEs);
         box.setTooltip (tooltipEs);
+        box.setTitle (label);
         addAndMakeVisible (box);
-        attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (state, paramId, box);
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, id, box);
     }
+
+    juce::ComboBox& getBox() noexcept { return box; }
 
     void paint (juce::Graphics& g) override
     {
@@ -39,8 +42,22 @@ public:
     }
 
 private:
+    struct Box final : juce::ComboBox
+    {
+        Box (juce::AudioProcessorValueTreeState& s, const juce::String& id) : state (s), paramId (id) {}
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (e.mods.isPopupMenu())
+                showControlMenu (state, paramId, *this, {}, {});
+            else
+                juce::ComboBox::mouseDown (e);
+        }
+        juce::AudioProcessorValueTreeState& state;
+        const juce::String paramId;
+    };
+
+    Box box;
     juce::String caption;
-    juce::ComboBox box;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
 };
 

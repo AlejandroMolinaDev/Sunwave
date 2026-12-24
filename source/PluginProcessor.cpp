@@ -14,6 +14,7 @@ namespace
     const juce::Identifier oversamplingId { "oversampling" };
     const juce::Identifier lockedId { "lockedParameters" };
     const juce::Identifier presetId { "preset" };
+    const juce::Identifier appliedSceneId { "appliedScene" };
     const juce::Identifier midiMapId { "midiMap" };
 
     void storeMax (std::atomic<float>& target, float value) noexcept
@@ -127,6 +128,7 @@ void SunwaveAudioProcessor::applyScene (int index)
             param->endChangeGesture();
         }
     presets::apply (state, scenes[static_cast<size_t> (index - 1)], locks);
+    presetManager->restoreName (scenes[static_cast<size_t> (index - 1)].name);
 }
 
 int SunwaveAudioProcessor::indexOf (const juce::String& parameterId) const
@@ -194,6 +196,8 @@ void SunwaveAudioProcessor::applyPendingChanges()
 
 void SunwaveAudioProcessor::applyPendingScene()
 {
+    // Not while a host loads a project on another thread: the scene would overwrite the edits.
+    const std::lock_guard lock (stateMutex);
     const int wanted = juce::roundToInt (paramRefs.scene->load());
     if (wanted == appliedScene.load())
         return;
@@ -253,6 +257,7 @@ void SunwaveAudioProcessor::reset()
     chain.reset();
     mixer.reset();
     limiter.reset();
+    highPass = {};
     waveLfo.reset();
     transport.reset();
     midiState.allNotesOff();
@@ -302,7 +307,8 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     wave->setOversamplingFactorLog2 (oversampling.load (std::memory_order_relaxed) <= 2 ? 1 : 2);
 
     waveSlot->setEnabled (on (p.waveOn));
-    toneSlot->setEnabled (on (p.toneOn) || dusk > 0.0f);   // SUNSET colours the sound on its own
+    // SUNSET colours the sound, and the Vocal profile tames sibilance, whether TONE is on or not.
+    toneSlot->setEnabled (on (p.toneOn) || dusk > 0.0f || source.deEsser);
     widthSlot->setEnabled (on (p.widthOn));
 
     applySeaSettings (snap);
@@ -315,7 +321,7 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     const bool toneOn = on (p.toneOn);
     const float sunlightDb = (toneOn ? snapNear (p.toneSunlightDb->load(), 0.0f, identityEps) : 0.0f) - 9.0f * dusk;
     const float airDb = toneOn ? snapNear (p.toneAirDb->load(), 0.0f, identityEps) * (1.0f - dusk) - 9.0f * dusk : -9.0f * dusk;
-    tone->setDeEsser (toneOn && source.deEsser, snap);
+    tone->setDeEsser (source.deEsser, snap);
     const float widthPercent = snapNear (p.widthPercent->load(), 100.0f, identityEps);
 
     if (snap)
@@ -350,7 +356,8 @@ void SunwaveAudioProcessor::updateMacros (bool snap) noexcept
     loudness.echoFeedback = p.echoFeedback->load() * 0.01f;
     loudness.shore = active (p.shoreOn, p.shoreMix);
     loudness.tideVolume = active (p.tideOn, p.tideVolume) * p.tideDepth->load() * 0.01f;
-    const float gain = loudness.compensation (summer);
+    // SUNSET's tilt lifts the lows as much as it lowers the highs: keep the level where it was.
+    const float gain = loudness.compensation (summer) * std::pow (10.0f, -0.05f * 6.5f * dusk);
     snap ? summerGain.snapTo (gain) : summerGain.setTarget (gain);
 }
 
@@ -672,6 +679,7 @@ void SunwaveAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty (uiScaleId, static_cast<double> (uiScale.load()), nullptr);
     tree.setProperty (oversamplingId, oversampling.load(), nullptr);
     tree.setProperty (lockedId, locks.toString(), nullptr);
+    tree.setProperty (appliedSceneId, appliedScene.load(), nullptr);
     tree.setProperty (presetId, presetManager->currentName(), nullptr);
     juce::StringArray map;
     for (size_t c = 0; c < controllerTarget.size(); ++c)
@@ -685,6 +693,7 @@ void SunwaveAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 
 void SunwaveAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
+    const std::lock_guard lock (stateMutex);
     const auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (stateType))
         return;
@@ -702,7 +711,9 @@ void SunwaveAudioProcessor::setStateInformation (const void* data, int sizeInByt
             controllerTarget[static_cast<size_t> (cc)].store (indexOf (pair.fromFirstOccurrenceOf (":", false, false)));
     // The project already holds the scene's (possibly edited) values: loading must not re-apply it.
     const auto sceneNode = tree.getChildWithProperty ("id", params::id::scene);
-    appliedScene.store (juce::roundToInt (static_cast<float> (sceneNode.getProperty ("value", 0.0f))));
+    // (Unless it was saved in the instant between choosing a scene and applying it.)
+    appliedScene.store (tree.hasProperty (appliedSceneId) ? static_cast<int> (tree.getProperty (appliedSceneId))
+                                                          : juce::roundToInt (static_cast<float> (sceneNode.getProperty ("value", 0.0f))));
     state.replaceState (tree);
 }
 

@@ -26,6 +26,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 namespace sunwave
 {
@@ -145,6 +146,7 @@ public:
 
     /** TIDE's LFO right now (-1 .. +1), for the UI light. */
     float getTideValue() const noexcept { return tide->currentValue(); }
+    double getTideCycles() const noexcept { return tide->currentCycles(); }
 
     /** Editor scale (not a host parameter, saved in the project state). */
     float getUiScale() const noexcept { return uiScale.load(); }
@@ -211,6 +213,7 @@ private:
     dsp::SvfCoeffs highPassC;
 
     std::atomic<int> appliedScene { 0 };
+    std::recursive_mutex stateMutex;   // loading a project against applying a scene; never on the audio thread
     presets::ParameterLocks locks;
     std::unique_ptr<presets::PresetManager> presetManager;
     std::array<std::atomic<int>, 128> controllerTarget;  // controller -> parameter index, -1 = none

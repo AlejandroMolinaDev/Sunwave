@@ -57,6 +57,7 @@ void IslandModule::reset() noexcept
     unknown = true;
     recent.fill (0.0);
     recentPos = recentCount = 0;
+    recentMax = 0.0;
     fast = slow = 0.0;
     sinceStrike = static_cast<int> (sampleRate);
     pendingStrike = 0;
@@ -373,7 +374,8 @@ void IslandModule::process (const AudioView& io, const ProcessContext& ctx) noex
 {
     const int chans = std::min (io.numChannels, 2);
     const std::int64_t start = ctx.midi.chunkStart() - ctx.inputDelay;
-    const double threshold = 2.3 - 1.2 * settings.sensitivity;   // rise of the envelope within 12 ms
+    // Rise of the envelope that counts as an attack: x1.8 at 0 %, x1.35 at 50 %, x1.12 at 100 %.
+    const double threshold = 1.12 + 0.68 * std::pow (1.0 - settings.sensitivity, 1.55);
     if (replay)
         replayMidi (ctx.midi);
     const int refractory = static_cast<int> (0.045 * sampleRate), settle = static_cast<int> (0.0015 * sampleRate);
@@ -401,14 +403,18 @@ void IslandModule::process (const AudioView& io, const ProcessContext& ctx) noex
         const double level = std::abs (in);
         fast += (level > fast ? fastAttack : fastRelease) * (level - fast);
         slow += slowCoeff * (fast - slow);
-        // Attacks are judged against the envelope 12 ms earlier, not against an average: repeated
-        // notes over their own tails still count.
-        const double before = recent[static_cast<size_t> (recentPos)];
+        // Attacks are judged against the highest the envelope was 8 to 30 ms ago. Against an average,
+        // repeated notes over their own tails were missed; against a single earlier value, the
+        // beating of a held chord counted as attacks.
+        const double before = recentMax;
         if (++recentCount >= recentLength)
         {
             recentCount = 0;
             recent[static_cast<size_t> (recentPos)] = fast;
-            recentPos = (recentPos + 1) % static_cast<int> (recent.size());
+            recentPos = (recentPos + 1) % history;
+            recentMax = 0.0;
+            for (int k = nearest; k <= history; ++k)
+                recentMax = std::max (recentMax, recent[static_cast<size_t> ((recentPos - k + history) % history)]);
         }
         ++sinceStrike;
         if (armed && fast > threshold * before + 0.002 && sinceStrike > refractory)

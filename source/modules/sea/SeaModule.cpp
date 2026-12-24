@@ -59,6 +59,8 @@ void SeaModule::apply (const SeaSettings& s, bool snap) noexcept
 
 void SeaModule::updateControls (double cycles, bool snap) noexcept
 {
+    // Play, jumps and loops move the sea to another moment: it gets there in about 50 ms.
+    const auto follow = static_cast<float> (1.0 - std::exp (-interval / (0.015 * sampleRate)));
     const double farHz = 14000.0 * std::pow (0.07, settings.distance);
     farC = dsp::SvfCoeffs::lowPass (farHz, sampleRate, 0.6);
 
@@ -88,6 +90,8 @@ void SeaModule::updateControls (double cycles, bool snap) noexcept
             foam = smooth (after / 0.12) * std::exp (-2.6 * after) * (1.0 - 0.95 * smooth ((after - 0.6) / 0.4)) + 0.05 * smooth ((after - 0.8) / 0.2);
             hz = 760.0 + 6500.0 * smooth (after / 0.08) * std::exp (-3.0 * after);
         }
+        bodyOctave[s] += (snap ? 1.0 : follow) * (std::log2 (hz) - bodyOctave[s]);
+        hz = std::exp2 (bodyOctave[s]);
         bodyC[s] = dsp::SvfCoeffs::lowPass (hz, sampleRate, 0.8);
         foamC[s] = dsp::SvfCoeffs::highPass (1800.0, sampleRate, 0.7071);
         // Equal loudness for a dull and a bright body (noise power grows with the bandwidth).
@@ -97,8 +101,8 @@ void SeaModule::updateControls (double cycles, bool snap) noexcept
             bodyGain[s] = b;
             foamGain[s] = f;
         }
-        bodyStep[s] = (b - bodyGain[s]) / interval;
-        foamStep[s] = (f - foamGain[s]) / interval;
+        bodyStep[s] = follow * (b - bodyGain[s]) / interval;
+        foamStep[s] = follow * (f - foamGain[s]) / interval;
     }
 
     const double gust = 0.55 + 0.45 * dsp::smoothNoise (windSeed, 0.23 * windTime) + 0.2 * dsp::smoothNoise (windSeed + 1, 0.9 * windTime);
@@ -106,7 +110,7 @@ void SeaModule::updateControls (double cycles, bool snap) noexcept
     const auto w = static_cast<float> (std::max (0.05, gust) * 8.5 * std::sqrt (sampleRate / 48000.0));
     if (snap)
         windGain = w;
-    windStep = (w - windGain) / interval;
+    windStep = follow * (w - windGain) / interval;
 }
 
 void SeaModule::process (const AudioView& io, const ProcessContext& ctx) noexcept

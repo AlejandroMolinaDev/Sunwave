@@ -57,12 +57,15 @@ public:
     /** Writes the LFO for samples [first, first + n) of the block described by `t`. */
     void process (const TransportState& t, int first, int n, float* out) noexcept;
 
+    /** Cycle count at the last sample (its fraction is the phase), for the UI. */
+    [[nodiscard]] double cyclesNow() const noexcept { return lastCycles; }
+
 private:
     LfoSettings settings;
     double sampleRate = 48000.0;
     double lastPpq = 0.0, lastOut = 0.0, freeCycles = 0.0, bridge = 0.0;
     int bridgeLeft = 0, bridgeLength = 240;
-    double lastBeatsPerBar = 0.0;
+    double lastBeatsPerBar = 0.0, lastCycles = 0.0;
     bool started = false, changed = false;
 };
 

@@ -139,6 +139,9 @@ bool PresetManager::load (int index)
         if (xml == nullptr || applyXml (*xml, false).failed())
             return false;
     }
+    // The window shows either a scene or a preset, never one with the sound of the other.
+    if (auto* scene = state.getParameter ("scene"); scene != nullptr && scene->getValue() > 0.0f)
+        scene->setValueNotifyingHost (0.0f);
     name = e.name;
     currentIndex = index;
     return true;
@@ -177,7 +180,7 @@ juce::Result PresetManager::applyXml (const juce::XmlElement& xml, bool everythi
     for (auto* p : state.processor.getParameters())
     {
         auto* param = ranged (p);
-        if (param == nullptr || (! everything && (belongsToSong (param->paramID) || locked.contains (param->paramID))))
+        if (param == nullptr || param->paramID == "scene" || (! everything && (belongsToSong (param->paramID) || locked.contains (param->paramID))))
             continue;
         // Parameters newer than the file go to their default: old presets keep sounding the same.
         float value = param->getDefaultValue();

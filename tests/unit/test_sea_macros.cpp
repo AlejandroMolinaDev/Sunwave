@@ -374,3 +374,73 @@ TEST_CASE ("SOURCE: Vocal keeps to warm curves and tames sibilance; profiles swi
         CHECK (maxSecondDifference (y.getReadPointer (0), 2000, 96000) < 0.05);
     }
 }
+
+TEST_CASE ("SUNSET changes the colour, not the level", "[macros]")
+{
+    for (const char* what : { "pluck", "chords", "pad" })
+    {
+        const auto in = source (what, 4.0);
+        std::vector<double> levels;
+        for (float sunset : { 0.0f, 50.0f, 100.0f })
+        {
+            TestHost host;
+            host.setParam (id::limiterOn, 0.0f);
+            host.setParam (id::sunset, sunset);
+            host.prepare (sr, 512);
+            auto y = in;
+            host.process (y);
+            levels.push_back (loudness (y, 24000));
+        }
+        CAPTURE (what, levels[0], levels[1], levels[2]);
+        CHECK (std::abs (levels[1] - levels[0]) < 2.0);
+        CHECK (std::abs (levels[2] - levels[0]) < 2.0);
+    }
+}
+
+TEST_CASE ("reset() leaves nothing behind: silence stays silent in every profile", "[source][state]")
+{
+    for (float profile = 0.0f; profile < 6.0f; profile += 1.0f)
+    {
+        CAPTURE (profile);
+        TestHost host;
+        host.proc->applyScene (1);
+        host.setParam (id::source, profile);
+        host.prepare (sr, 512);
+        auto y = sine (2, 24000, 82.0, 0.5, sr);
+        host.process (y);
+        host.proc->reset();
+        auto quiet = silence (0.5);
+        host.process (quiet);
+        CHECK (quiet.getMagnitude (0, quiet.getNumSamples()) < 1.0e-6f);
+    }
+}
+
+TEST_CASE ("A project saved before its new scene was applied still gets it", "[scenes][state]")
+{
+    TestHost host;
+    host.setParam (id::scene, 4.0f);   // chosen, not applied yet
+    juce::MemoryBlock state;
+    host.proc->getStateInformation (state);
+    TestHost other;
+    other.proc->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    other.proc->applyPendingScene();
+    CHECK (other.proc->getState().getRawParameterValue (id::echoMode)->load() == 2.0f);
+}
+
+TEST_CASE ("SEA does not jump when playback starts", "[sea]")
+{
+    TestHost host;
+    seaOn (host);
+    host.setParam (id::seaTime, 4.0f);
+    host.playHead.playing = false;
+    host.prepare (sr, 512);
+    auto y = silence (3.0);
+    host.processRange (y, 0, 72192);
+    host.playHead.playing = true;
+    host.playHead.ppq = 21.0;
+    host.processRange (y, 72192, y.getNumSamples() - 72192);
+    double most = 0.0;
+    for (int i = 48000; i < 120000; i += 480)
+        most = std::max (most, std::abs (toDb (rms (y.getReadPointer (0) + i + 480, 960) / rms (y.getReadPointer (0) + i, 960))));
+    CHECK (most < 8.0);
+}

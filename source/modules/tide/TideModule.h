@@ -45,6 +45,8 @@ public:
     /** Last LFO value (-1 .. +1), for the UI light. */
     [[nodiscard]] float currentValue() const noexcept { return uiValue.load (std::memory_order_relaxed); }
 
+    [[nodiscard]] double currentCycles() const noexcept { return uiCycles.load (std::memory_order_relaxed); }
+
 private:
     static constexpr int chunk = 64;
 
@@ -59,6 +61,7 @@ private:
     int filterRest = 0, filterRestLimit = 4800;   // samples spent at depth 0 (see processFilter)
     double sampleRate = 48000.0;
     std::atomic<float> uiValue { 0.0f };
+    std::atomic<double> uiCycles { 0.0 };
 };
 
 } // namespace sunwave::tide

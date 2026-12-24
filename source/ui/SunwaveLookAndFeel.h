@@ -11,13 +11,11 @@ namespace sunwave::ui
 class SunwaveLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
-    /** The fonts used by the UI, built once per instance instead of on every paint. */
+    /** The fonts used by the UI (embedded typeface), built once per instance. */
     struct Fonts
     {
-        juce::Font smallBold = type::bold (type::small);
-        juce::Font mediumRegular = type::regular (type::medium);
-        juce::Font mediumBold = type::bold (type::medium);
-        juce::Font largeBold = type::bold (type::large);
+        Fonts();
+        juce::Font smallBold, mediumRegular, mediumBold, largeBold;
     };
 
     explicit SunwaveLookAndFeel (const Theme& initialTheme = themes::sand());
@@ -39,6 +37,12 @@ public:
                        int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
     juce::Font getComboBoxFont (juce::ComboBox&) override { return fonts.mediumBold; }
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
+
+    void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
+    void drawButtonText (juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
+    void drawTextEditorOutline (juce::Graphics&, int width, int height, juce::TextEditor&) override;
+    void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int width, int height, bool vertical,
+                        int thumbStart, int thumbSize, bool mouseOver, bool mouseDown) override;
 
     juce::Font getPopupMenuFont() override { return fonts.mediumRegular; }
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;

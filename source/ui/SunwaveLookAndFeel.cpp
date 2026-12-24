@@ -1,9 +1,22 @@
 #include "ui/SunwaveLookAndFeel.h"
 
+#include "SunwaveFonts.h"
+
 #include <cmath>
 
 namespace sunwave::ui
 {
+
+SunwaveLookAndFeel::Fonts::Fonts()
+    : smallBold (juce::FontOptions()), mediumRegular (smallBold), mediumBold (smallBold), largeBold (smallBold)
+{
+    const auto regular = juce::Typeface::createSystemTypefaceFor (SunwaveFonts::NunitoRegular_ttf, SunwaveFonts::NunitoRegular_ttfSize);
+    const auto bold = juce::Typeface::createSystemTypefaceFor (SunwaveFonts::NunitoBold_ttf, SunwaveFonts::NunitoBold_ttfSize);
+    smallBold = juce::Font (juce::FontOptions (bold).withHeight (type::small));
+    mediumRegular = juce::Font (juce::FontOptions (regular).withHeight (type::medium));
+    mediumBold = juce::Font (juce::FontOptions (bold).withHeight (type::medium));
+    largeBold = juce::Font (juce::FontOptions (bold).withHeight (type::large));
+}
 
 SunwaveLookAndFeel::SunwaveLookAndFeel (const Theme& initialTheme)
     : theme (initialTheme)
@@ -25,6 +38,13 @@ void SunwaveLookAndFeel::setTheme (const Theme& newTheme)
     setColour (juce::PopupMenu::textColourId, theme.text);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, theme.accent);
     setColour (juce::PopupMenu::highlightedTextColourId, theme.background);
+    setColour (juce::TextEditor::backgroundColourId, theme.surface);
+    setColour (juce::TextEditor::textColourId, theme.text);
+    setColour (juce::TextEditor::highlightColourId, theme.accent);
+    setColour (juce::TextEditor::highlightedTextColourId, theme.background);
+    setColour (juce::CaretComponent::caretColourId, theme.accent);
+    setColour (juce::ListBox::backgroundColourId, theme.background);
+    setColour (juce::ScrollBar::thumbColourId, theme.secondary);
 }
 
 void SunwaveLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos,
@@ -73,6 +93,41 @@ void SunwaveLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton
     g.setColour (on ? theme.background : theme.secondary);
     g.setFont (fonts.mediumBold);
     g.drawText (button.getButtonText(), r, juce::Justification::centred, false);
+}
+
+void SunwaveLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&, bool highlighted, bool down)
+{
+    g.fillAll (down || button.getToggleState() ? theme.accent : theme.surface);
+    if (highlighted && ! down)
+    {
+        g.setColour (theme.text);
+        g.drawRect (button.getLocalBounds(), 1);
+    }
+}
+
+void SunwaveLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool down)
+{
+    g.setColour (down || button.getToggleState() ? theme.background : (button.isEnabled() ? theme.text : theme.secondary));
+    g.setFont (fonts.mediumBold);
+    g.drawText (button.getButtonText(), button.getLocalBounds(), juce::Justification::centred, true);
+}
+
+void SunwaveLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
+{
+    if (editor.hasKeyboardFocus (true))
+    {
+        g.setColour (theme.accent);
+        g.drawRect (0, 0, width, height, 1);
+    }
+}
+
+void SunwaveLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height, bool vertical,
+                                        int thumbStart, int thumbSize, bool, bool)
+{
+    g.setColour (theme.surface);
+    g.fillRect (x, y, width, height);
+    g.setColour (theme.secondary);
+    g.fillRect (vertical ? juce::Rectangle<int> (x, thumbStart, width, thumbSize) : juce::Rectangle<int> (thumbStart, y, thumbSize, height));
 }
 
 void SunwaveLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool, int, int, int, int,
@@ -172,7 +227,7 @@ void SunwaveLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& tex
 juce::Rectangle<int> SunwaveLookAndFeel::getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos,
                                                            juce::Rectangle<int> parentArea)
 {
-    constexpr int maxWidth = 320;
+    constexpr int maxWidth = 360;
     juce::AttributedString s;
     s.append (tipText, fonts.mediumRegular);
     juce::TextLayout tl;
