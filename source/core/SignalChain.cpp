@@ -38,7 +38,7 @@ void SignalChain::process (const AudioView& io, const ProcessContext& ctx) noexc
         else
         {
             const TransportState shifted = ctx.transport.atOffset (-upstream);
-            const ProcessContext slotCtx { shifted, ctx.midi };
+            const ProcessContext slotCtx { shifted, ctx.midi, ctx.inputDelay + upstream };
             s->process (io, slotCtx);
         }
         upstream += s->latencySamples();

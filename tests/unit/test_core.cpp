@@ -162,16 +162,16 @@ namespace
         int pos = 0, calls = 0;
         void prepare (const ProcessSpec&) override { line.assign (delay, 0.0f); }
         void reset() noexcept override { std::fill (line.begin(), line.end(), 0.0f); pos = 0; }
-        void process (const AudioView& io, const ProcessContext&) noexcept override
+        void process (const AudioView& io, const ProcessContext& ctx) noexcept override
         {
             ++calls;
             float* x = io.channel (0);
             for (int i = 0; i < io.numSamples; ++i)
             {
                 const float delayed = line[static_cast<size_t> (pos)];
-                line[static_cast<size_t> (pos)] = x[i];
+                line[static_cast<size_t> (pos)] = x[i] * (ctx.feed != nullptr ? ctx.feed[i] : 1.0f);
                 pos = (pos + 1) % delay;
-                x[i] += 0.5f * delayed;
+                x[i] += 0.5f * delayed * (ctx.level != nullptr ? ctx.level[i] : 1.0f);
             }
         }
         bool hasTail() const noexcept override { return true; }

@@ -101,6 +101,15 @@ void EchoModule::apply (const EchoSettings& s, bool snap) noexcept
     set (highOctave, std::log2 (s.character.highPassHz));
     snap ? wowMs.snapTo (s.character.wowMs) : wowMs.setTarget (s.character.wowMs);
     ducker.setAmountDb (s.duckDb);
+    if (snap)
+        updateTail (settings.sync ? 60.0 / 120.0 * std::max (1.0, divisions[std::clamp (s.division, 0, numDivisions - 1)].beats) : s.timeMs * 0.001);
+}
+
+void EchoModule::updateTail (double seconds) noexcept
+{
+    // Repeats fall by `feedback` each; -60 dB, capped at a minute.
+    const double fb = std::max (0.001, static_cast<double> (settings.feedback));
+    tail.store (std::min (60.0, seconds * (1.0 + 3.0 / -std::log10 (fb))), std::memory_order_relaxed);
 }
 
 double EchoModule::targetDelay (const TransportState& t) const noexcept
@@ -147,12 +156,9 @@ void EchoModule::process (const AudioView& io, const ProcessContext& ctx) noexce
         gliding = false;
     }
 
-    const bool wantGlide = settings.character.wowMs > 0.0;
     glide.setTarget (target);
 
-    // Repeats fall by `feedback` each; -60 dB, capped at a minute.
-    const double fb = std::max (0.001, static_cast<double> (settings.feedback));
-    tail.store (std::min (60.0, target / sampleRate * (1.0 + 3.0 / -std::log10 (fb))), std::memory_order_relaxed);
+    updateTail (target / sampleRate);
 
     for (int i = 0; i < io.numSamples; ++i)
     {
@@ -170,6 +176,10 @@ void EchoModule::process (const AudioView& io, const ProcessContext& ctx) noexce
         highOctave.skip (1);
 
         // --- read position
+        // Tape and Dub glide like a motor (at most 0.8 samples per sample, so a big jump does not
+        // squeal); Clean crossfades, but follows small changes (tempo ramps) by gliding too:
+        // chained crossfades would comb.
+        const bool wantGlide = settings.character.wowMs > 0.0 || std::abs (target - delay) < 0.02 * delay;
         if (fadeLeft == 0 && wantGlide != gliding)
         {
             gliding = wantGlide;
@@ -178,7 +188,7 @@ void EchoModule::process (const AudioView& io, const ProcessContext& ctx) noexce
         }
         if (gliding)
         {
-            delay = glide.next();
+            delay += std::clamp (glide.next() - delay, -0.8, 0.8);
         }
         else if (fadeLeft == 0 && std::abs (target - delay) > 1.0e-6)
         {
@@ -188,7 +198,7 @@ void EchoModule::process (const AudioView& io, const ProcessContext& ctx) noexce
         wowPhase += wowHz / sampleRate;
         if (wowPhase >= 1.0)
             wowPhase -= 1.0;
-        wowMotion.setTarget (wowMs.next() * 0.001 * sampleRate * (1.0 + std::sin (twoPi * wowPhase)) - filterDelay);
+        wowMotion.setTarget (wowMs.next() * 0.001 * sampleRate * std::sin (twoPi * wowPhase) - filterDelay);
         if (fresh)
         {
             wowMotion.snapTo (wowMotion.getTarget());
@@ -200,6 +210,7 @@ void EchoModule::process (const AudioView& io, const ProcessContext& ctx) noexce
         const float fbNow = feedback.next(), pp = pingPong.next(), sat = saturation.next(), spr = spring.next();
         const float level = mix.next(), held = withhold.next();
 
+        const float feed = ctx.feed != nullptr ? ctx.feed[i] : 1.0f;
         float in[2] {}, repeat[2] {};
         float loudest = 0.0f;
         for (int c = 0; c < chans; ++c)
@@ -223,18 +234,18 @@ void EchoModule::process (const AudioView& io, const ProcessContext& ctx) noexce
         if (chans > 1)
         {
             const float mono = 0.5f * (in[0] + in[1]);
-            ch[0].line.push (in[0] + pp * (mono - in[0]) + fbNow * (repeat[0] + pp * (repeat[1] - repeat[0])));
-            ch[1].line.push (in[1] * (1.0f - pp) + fbNow * (repeat[1] + pp * (repeat[0] - repeat[1])));
+            ch[0].line.push (feed * (in[0] + pp * (mono - in[0])) + fbNow * (repeat[0] + pp * (repeat[1] - repeat[0])));
+            ch[1].line.push (feed * in[1] * (1.0f - pp) + fbNow * (repeat[1] + pp * (repeat[0] - repeat[1])));
         }
         else
         {
-            ch[0].line.push (in[0] + fbNow * repeat[0]);
+            ch[0].line.push (feed * in[0] + fbNow * repeat[0]);
         }
 
         if (fadeLeft > 0 && --fadeLeft == 0)
             delay = nextDelay;
 
-        const float gain = level * ducker.next (loudest);
+        const float gain = level * ducker.next (loudest) * (ctx.level != nullptr ? ctx.level[i] : 1.0f);
         for (int c = 0; c < chans; ++c)
         {
             const float wet = gain * repeat[c];

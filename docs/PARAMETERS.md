@@ -97,11 +97,28 @@ la misma con los dos factores (D-004).
 | `shore_duck` | Shore Duck | 0 … 12 | dB | 0 | |
 | `shore_mix` | Shore Mix | 0 … 100 | % | 25 | Nivel de la reverb; la señal directa no se toca |
 
+## Fase 5: ISLAND (versión 5)
+
+| ID | Nombre | Rango | Unidad | Por defecto | Notas |
+|---|---|---|---|---|---|
+| `island_on` | Island On | on/off | — | off | Al apagarlo, las resonancias se extinguen solas |
+| `island_model` | Island Model | Steel, Marimba, Kalimba, Bamboo | — | Steel | **No reordenar nunca** |
+| `island_tuning` | Island Tuning | Follow, Key, MIDI | — | Key | **No reordenar nunca** |
+| `island_key` | Key | C … B | — | A | Lo escribe el botón Listen |
+| `island_scale` | Scale | Major, Minor, Dorian, Mixolydian, Major Pentatonic, Minor Pentatonic | — | Minor | **No reordenar nunca** |
+| `island_hold` | Island Hold | on/off | — | off | MIDI: las notas se mantienen hasta tocar otras |
+| `island_excite` | Island Excite | Strike, Sympathetic | — | Strike | **No reordenar nunca** |
+| `island_sensitivity` | Island Sensitivity | 0 … 100 | % | 50 | Facilidad para golpear y fuerza |
+| `island_decay` | Island Decay | 0.05 … 4 (centro 0.8) | s | 1 | RT60 del parcial más grave |
+| `island_brightness` | Island Brightness | 0 … 100 | % | 50 | |
+| `island_octave` | Island Octave | −1, 0, +1 | — | 0 | |
+| `island_spread` | Island Spread | 0 … 100 | % | 50 | |
+| `island_mix` | Island Mix | 0 … 100 | % | 35 | Nivel de los resonadores; la señal directa no se toca |
+
 ## Por fase (esqueleto, los IDs se fijan al implementar cada fase)
 
 | Grupo | Parámetros previstos | Fase |
 |---|---|---|
 | TONE | de-esser (con el perfil Vocal) | 6 |
-| ISLAND | encendido, model, tuning, key, scale, hold, excite, sensitivity, decay, brightness, octave, spread, mix | 5 |
 | SEA | encendido, level, wave/wind, wave time (libre/sync), distance, width, duck | 6 |
 | Globales | source, scene, summer, sunset | 6 |

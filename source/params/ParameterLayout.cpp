@@ -235,6 +235,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     addFloat (id::shoreDuck, "Shore Duck", { 0.0f, 12.0f, 0.1f }, 0.0f, "dB", plainDecibels);
     addFloat (id::shoreMix, "Shore Mix", percent, 25.0f, "%", formatPercent);
 
+    // --- Phase 5 ------------------------------------------------------------
+    version = versionPhase5;
+    addSwitch (id::islandOn, "Island On", false);
+    addChoice (id::islandModel, "Island Model", { "Steel", "Marimba", "Kalimba", "Bamboo" }, 0);
+    addChoice (id::islandTuning, "Island Tuning", { "Follow", "Key", "MIDI" }, 1);
+    addChoice (id::islandKey, "Key", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 9);
+    addChoice (id::islandScale, "Scale", { "Major", "Minor", "Dorian", "Mixolydian", "Major Pentatonic", "Minor Pentatonic" }, 1);
+    addSwitch (id::islandHold, "Island Hold", false);
+    addChoice (id::islandExcite, "Island Excite", { "Strike", "Sympathetic" }, 0);
+    addFloat (id::islandSensitivity, "Island Sensitivity", percent, 50.0f, "%", formatPercent);
+    addFloat (id::islandDecay, "Island Decay", skewed (0.05f, 4.0f, 0.001f, 0.8f), 1.0f, "s", formatSeconds);
+    addFloat (id::islandBrightness, "Island Brightness", percent, 50.0f, "%", formatPercent);
+    addChoice (id::islandOctave, "Island Octave", { "-1", "0", "+1" }, 1);
+    addFloat (id::islandSpread, "Island Spread", percent, 50.0f, "%", formatPercent);
+    addFloat (id::islandMix, "Island Mix", percent, 35.0f, "%", formatPercent);
+
     return layout;
 }
 
@@ -300,7 +316,20 @@ ParamRefs::ParamRefs (juce::AudioProcessorValueTreeState& state)
       shorePreDelay (state.getRawParameterValue (id::shorePreDelay)),
       shoreDamping (state.getRawParameterValue (id::shoreDamping)),
       shoreDuck (state.getRawParameterValue (id::shoreDuck)),
-      shoreMix (state.getRawParameterValue (id::shoreMix))
+      shoreMix (state.getRawParameterValue (id::shoreMix)),
+      islandOn (state.getRawParameterValue (id::islandOn)),
+      islandModel (state.getRawParameterValue (id::islandModel)),
+      islandTuning (state.getRawParameterValue (id::islandTuning)),
+      islandKey (state.getRawParameterValue (id::islandKey)),
+      islandScale (state.getRawParameterValue (id::islandScale)),
+      islandHold (state.getRawParameterValue (id::islandHold)),
+      islandExcite (state.getRawParameterValue (id::islandExcite)),
+      islandSensitivity (state.getRawParameterValue (id::islandSensitivity)),
+      islandDecay (state.getRawParameterValue (id::islandDecay)),
+      islandBrightness (state.getRawParameterValue (id::islandBrightness)),
+      islandOctave (state.getRawParameterValue (id::islandOctave)),
+      islandSpread (state.getRawParameterValue (id::islandSpread)),
+      islandMix (state.getRawParameterValue (id::islandMix))
 {
     for (auto* p : { inputGainDb, outputGainDb, mixPercent, waveOn, waveCurve, waveDriveDb, waveSymmetry, waveToneHz,
                      waveMorphPercent, waveMixPercent, waveAutoGain, toneOn, toneSunlightDb, toneAirDb, widthOn,
@@ -308,7 +337,8 @@ ParamRefs::ParamRefs (juce::AudioProcessorValueTreeState& state)
                      breezeOn, breezeVoices, breezeRate, breezeDepth, breezeSpread, breezeMix, breezeWow, breezeWowRate, breezeFlutter,
                      tideOn, tideDepth, tideShape, tideSync, tideRate, tideRateHz, tideSwing, tideVolume,
                      tidePan, tideWave, tideFilter, tideFilterType, tideFilterSlope, tideCutoff, tideResonance,
-                     echoOn, echoMode, echoSync, echoTime, echoTimeMs, echoFeedback, echoPingPong, echoTone, echoDuck, echoSend, echoMix, shoreOn, shoreSpace, shoreDecay, shoreSize, shorePreDelaySync, shorePreDelay, shoreDamping, shoreDuck, shoreMix })
+                     echoOn, echoMode, echoSync, echoTime, echoTimeMs, echoFeedback, echoPingPong, echoTone, echoDuck, echoSend, echoMix, shoreOn, shoreSpace, shoreDecay, shoreSize, shorePreDelaySync, shorePreDelay, shoreDamping, shoreDuck, shoreMix,
+                     islandOn, islandModel, islandTuning, islandKey, islandScale, islandHold, islandExcite, islandSensitivity, islandDecay, islandBrightness, islandOctave, islandSpread, islandMix })
     {
         jassert (p != nullptr);
         juce::ignoreUnused (p);

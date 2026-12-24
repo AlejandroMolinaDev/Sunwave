@@ -364,3 +364,151 @@ TEST_CASE ("ECHO and SHORE: changes do not click or allocate, mono and every rat
         CHECK (std::abs (mean (y.getReadPointer (0), y.getNumSamples())) < 1.0e-3);
     }
 }
+
+TEST_CASE ("Tape repeats stay on the grid on average, Clean follows tempo ramps without combing", "[echo][sync]")
+{
+    SECTION ("tape")
+    {
+        TestHost host;
+        echoOn (host);
+        host.setParam (id::echoMode, 1.0f);
+        host.setParam (id::echoSync, 0.0f);
+        host.setParam (id::echoTimeMs, 250.0f);
+        host.setParam (id::echoFeedback, 90.0f);
+        host.prepare (sr, 512);
+        const int lat = host.proc->getLatencySamples();
+        auto y = impulse (2, 110000);
+        host.process (y);
+        for (int k : { 1, 4, 8 })   // wow moves each repeat by up to 0.45 ms, in both directions
+        {
+            const int at = lat + 12000 * k;
+            CAPTURE (k);
+            CHECK (std::abs (peakNear (y.getReadPointer (0), at, 400) - at) < 24 + 22 * std::min (k, 3));
+        }
+    }
+    SECTION ("tempo ramp")
+    {
+        TestHost host (1, 1, sr, 512);
+        echoOn (host);
+        host.setParam (id::echoFeedback, 0.0f);
+        host.prepare (sr, 512);
+        const auto in = sine (1, 192000, 880.0, 0.3, sr);
+        auto y = in;
+        for (int pos = 0; pos < 192000; pos += 512)
+        {
+            host.playHead.bpm = 94.0 + 10.0 * pos / sr;   // 10 BPM per second
+            host.processRange (y, pos, std::min (512, 192000 - pos));
+        }
+        const auto dry = delayedBy (in, host.proc->getLatencySamples());
+        y.addFrom (0, 0, dry, 0, 0, 192000, -1.0f);
+        for (int i = 60000; i < 190000; i += 2400)
+            CHECK (toDb (rms (y.getReadPointer (0) + i, 1200) / (0.3 * std::sqrt (0.5))) > -1.5);
+    }
+}
+
+TEST_CASE ("Switching off: ducking stays, withheld echoes stay out, the tail fades to silence at an exact sample", "[echo][shore]")
+{
+    SECTION ("ducking")
+    {
+        for (const char* duck : { id::echoDuck, id::shoreDuck })
+        {
+            TestHost host;
+            const bool echo = duck == id::echoDuck;
+            echo ? echoOn (host) : shoreOn (host, 3.0f, 8.0f);
+            host.setParam (id::echoTime, 7.0f);
+            host.setParam (id::echoFeedback, 90.0f);
+            host.setParam (duck, 12.0f);
+            host.prepare (sr, 512);
+            const auto in = sine (2, 120000, 440.0, 0.5, sr);
+            auto y = in;
+            host.processRange (y, 0, 72000);
+            host.setParam (echo ? id::echoOn : id::shoreOn, 0.0f);
+            host.processRange (y, 72000, 48000);
+            const auto dry = delayedBy (in, host.proc->getLatencySamples());
+            y.addFrom (0, 0, dry, 0, 0, 120000, -1.0f);
+            CHECK (rms (y.getReadPointer (0) + 90000, 9600) < 1.35 * rms (y.getReadPointer (0) + 60000, 9600));
+        }
+    }
+    SECTION ("send 0 %, SHORE off")
+    {
+        TestHost host;
+        echoOn (host);
+        shoreOn (host, 3.0f, 1.0f);
+        host.setParam (id::echoMix, 30.0f);
+        host.setParam (id::echoSend, 0.0f);
+        host.setParam (id::echoFeedback, 60.0f);
+        host.setParam (id::echoTime, 1.0f);
+        auto run = [&host] (bool shore)
+        {
+            host.setParam (id::shoreOn, shore ? 1.0f : 0.0f);
+            host.prepare (sr, 512);
+            auto y = makeTestSignal (2, 144000, sr, 8);
+            host.processRange (y, 0, 48000);
+            host.setParam (id::shoreOn, 0.0f);
+            host.processRange (y, 48000, 96000);
+            return y;
+        };
+        auto with = run (true);
+        const auto without = run (false);
+        with.addFrom (0, 0, without, 0, 0, 144000, -1.0f);   // the reverb alone
+        CHECK (toDb (rms (with.getReadPointer (0) + 100000, 9600) / rms (with.getReadPointer (0) + 40000, 7000)) < -45.0);
+    }
+    SECTION ("end of the tail")
+    {
+        auto run = [] (std::function<int()> sizes)
+        {
+            TestHost host;
+            echoOn (host);
+            host.setParam (id::echoSync, 0.0f);
+            host.setParam (id::echoTimeMs, 50.0f);
+            host.setParam (id::echoFeedback, 60.0f);
+            host.prepare (sr, 512);
+            auto y = makeTestSignal (2, 96000, sr, 8);
+            for (int c = 0; c < 2; ++c)
+                y.clear (c, 24000, 72000);
+            host.processRange (y, 0, 24000, sizes);
+            host.setParam (id::echoOn, 0.0f);
+            host.processRange (y, 24000, 72000, sizes);
+            return y;
+        };
+        const auto y = run ({});
+        int last = 95999;
+        while (last > 0 && exactlyEqual (y.getSample (0, last), 0.0f))
+            --last;
+        CHECK (last > 48000);
+        CHECK (last < 80000);
+        CHECK (y.getMagnitude (0, last - 200, 200) < 1.0e-4f);
+        std::mt19937 rng (4);
+        std::uniform_int_distribution<int> dist (1, 900);
+        CHECK (bitIdentical (y, run ([&] { return dist (rng); })));
+    }
+}
+
+TEST_CASE ("SHORE: the level does not depend on Decay, and no mode stands out", "[shore]")
+{
+    for (float space : { 0.0f, 1.0f, 2.0f, 3.0f })
+    {
+        CAPTURE (space);
+        std::vector<double> levels;
+        for (float decay : { 0.4f, 1.0f, 3.0f })
+        {
+            TestHost host;
+            shoreOn (host, space, decay);
+            host.prepare (sr, 512);
+            juce::AudioBuffer<float> in (2, 48000 * 4);   // noise: a pure tone may sit on a mode or between two
+            std::mt19937 rng (5);
+            for (int i = 0; i < in.getNumSamples(); ++i)
+                for (int c = 0; c < 2; ++c)
+                    in.setSample (c, i, 0.4f * (static_cast<float> (rng()) / 4294967296.0f - 0.5f));
+            auto y = in;
+            host.process (y);
+            const auto dry = delayedBy (in, host.proc->getLatencySamples());
+            y.addFrom (0, 0, dry, 0, 0, y.getNumSamples(), -1.0f);
+            levels.push_back (toDb (rms (y.getReadPointer (0) + 144000, 48000) / rms (in.getReadPointer (0) + 144000, 48000)));
+        }
+        CAPTURE (levels[0], levels[1], levels[2]);
+        CHECK (*std::max_element (levels.begin(), levels.end()) - *std::min_element (levels.begin(), levels.end()) < 3.0);
+        CHECK (levels[1] > -9.0);
+        CHECK (levels[1] < 2.0);
+    }
+}

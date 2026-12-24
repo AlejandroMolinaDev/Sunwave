@@ -14,8 +14,8 @@ namespace sunwave
  * Wraps a Module with the on/off behaviour required by the SPEC:
  *  - switching on/off crossfades over 30 ms (no clicks);
  *  - when fully off, the module is not called at all (real bypass, ~0 CPU);
- *  - modules with tails keep ringing after being switched off: their input is
- *    faded out but their output continues until the tail time has elapsed;
+ *  - modules with tails keep ringing after being switched off: what they take in is faded
+ *    out, and the effect fades away over the last quarter of its tail;
  *  - the module's latency is kept on the bypass path, so the chain latency
  *    never changes (the dry copy used for the crossfade is delayed too).
  */
@@ -60,6 +60,7 @@ public:
 
 private:
     void crossfade (const AudioView& io, const ProcessContext& ctx) noexcept;
+    void fadeTailModule (const AudioView& io, const ProcessContext& ctx) noexcept;
 
     std::unique_ptr<Module> module;
     DryDelay dryDelay;
@@ -73,7 +74,8 @@ private:
     std::atomic<bool> inUse { false };
     int fadePos = 0;             // 0 = bypassed .. fadeLength = fully on; negative while warming up
     int fadeLength = 1;          // 30 ms in samples
-    long long tailSamplesLeft = 0;
+    long long tailPlayed = 0, tailLength = 0;   // samples since the feed closed, and until silence
+    std::vector<float> feedGain, levelGain;      // tail modules only
     double sampleRate = 48000.0;
 };
 

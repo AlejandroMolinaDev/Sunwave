@@ -22,6 +22,12 @@ struct ProcessContext
 {
     const TransportState& transport;
     const MidiState& midi;
+    int inputDelay = 0;   // samples since the audio of this block entered the plugin (upstream latency)
+
+    // Tail modules only, while they fade (nullptr = 1): per-sample gain of what they take in, and
+    // of the effect they add. They still see the whole signal, e.g. to keep ducking.
+    const float* feed = nullptr;
+    const float* level = nullptr;
 };
 
 struct ProcessSpec
@@ -39,8 +45,9 @@ struct ProcessSpec
  *    locks, I/O or exceptions).
  *  - process() works in place and must not change the signal level when the
  *    module's own mix is 0 (so the global null tests stay exact).
- *  - Modules with tails (hasTail() == true) must be "additive": output = input
- *    + wet. ModuleSlot relies on that to let the tail ring out after bypass.
+ *  - Modules with tails (hasTail() == true) must be "additive": output = input + wet, never
+ *    touching the input. They scale what enters the effect by ctx.feed and what leaves it by
+ *    ctx.level; ModuleSlot uses those to switch them on and off and let the tail ring out.
  *  - Virtual calls happen once per block, never per sample.
  */
 class Module
@@ -57,7 +64,7 @@ public:
     [[nodiscard]] virtual bool hasTail() const noexcept { return false; }
 
     /** Samples the module must run unheard after being switched on (to fill its delay lines)
-     *  before ModuleSlot fades it in. Not for tail modules, whose input is faded instead. */
+     *  before ModuleSlot fades it in. Not for tail modules, whose feed is faded instead. */
     [[nodiscard]] virtual int warmUpSamples() const noexcept { return 0; }
 };
 

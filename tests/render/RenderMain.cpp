@@ -253,6 +253,17 @@ int main (int argc, char* argv[])
     };
     examples.insert (examples.end(), spaces.begin(), spaces.end());
 
+    // ISLAND: the standard sources are in F# minor (key 6).
+    const std::vector<Example> islands {
+        { "pluck", "phase5/island_steel_follow_pluck", { { id::islandOn, 1 }, { id::islandTuning, 0 }, { id::islandMix, 60 }, { id::islandDecay, 1.5f } } },
+        { "pluck", "phase5/island_marimba_follow_pluck", { { id::islandOn, 1 }, { id::islandModel, 1 }, { id::islandTuning, 0 }, { id::islandMix, 60 } } },
+        { "pluck", "phase5/island_kalimba_follow_pluck", { { id::islandOn, 1 }, { id::islandModel, 2 }, { id::islandTuning, 0 }, { id::islandMix, 60 }, { id::islandOctave, 2 } } },
+        { "pluck", "phase5/island_bamboo_follow_pluck", { { id::islandOn, 1 }, { id::islandModel, 3 }, { id::islandTuning, 0 }, { id::islandMix, 60 }, { id::islandDecay, 0.5f } } },
+        { "chords", "phase5/island_steel_key_strike_chords", { { id::islandOn, 1 }, { id::islandKey, 6 }, { id::islandMix, 50 }, { id::islandDecay, 2 } } },
+        { "pad", "phase5/island_kalimba_key_sympathetic_pad", { { id::islandOn, 1 }, { id::islandModel, 2 }, { id::islandKey, 6 }, { id::islandExcite, 1 }, { id::islandMix, 70 }, { id::islandDecay, 3 } } },
+    };
+    examples.insert (examples.end(), islands.begin(), islands.end());
+
     for (const auto& e : examples)
         for (const auto& [name, input] : inputs)
             if (name == e.source)

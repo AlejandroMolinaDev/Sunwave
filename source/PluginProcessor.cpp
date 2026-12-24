@@ -57,6 +57,11 @@ SunwaveAudioProcessor::SunwaveAudioProcessor()
         waveSlot = &chain.add (std::move (m));
     }
     {
+        auto m = std::make_unique<island::IslandModule>();
+        island = m.get();
+        islandSlot = &chain.add (std::move (m));
+    }
+    {
         auto m = std::make_unique<breeze::BreezeModule>();
         breeze = m.get();
         breezeSlot = &chain.add (std::move (m));
@@ -111,6 +116,7 @@ void SunwaveAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     chain.prepare (spec);         // sets the modules' values again after prepare)
     limiter.prepare (sampleRate);
     waveLfo.prepare (sampleRate);
+    keyListener.prepare (sampleRate);
     waveDepth.prepare (sampleRate, tide::TideModule::rampSeconds);
     waveDriveMod.assign (static_cast<size_t> (preparedBlockSize), 0.0f);
     corrLR = corrLL = corrRR = 0.0;
@@ -182,6 +188,7 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     toneSlot->setEnabled (on (p.toneOn));
     widthSlot->setEnabled (on (p.widthOn));
 
+    applyIslandSettings (snap);
     applyBreezeSettings (snap);
     applyTideSettings (snap);
     applyEchoSettings (snap);
@@ -205,6 +212,40 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
         width->setSettings (widthPercent, on (p.widthMonoBass));
         limiter.setEnabled (on (p.limiterOn));
     }
+}
+
+void SunwaveAudioProcessor::applyIslandSettings (bool snap) noexcept
+{
+    const auto& p = paramRefs;
+    auto choice = [] (std::atomic<float>* a, int last) { return juce::jlimit (0, last, juce::roundToInt (a->load())); };
+    island::IslandSettings s;
+    s.model = static_cast<island::Model> (choice (p.islandModel, island::numModels - 1));
+    s.tuning = static_cast<island::Tuning> (choice (p.islandTuning, 2));
+    s.key = choice (p.islandKey, 11);
+    s.scale = choice (p.islandScale, island::numScales - 1);
+    s.hold = p.islandHold->load() > 0.5f;
+    s.sympathetic = p.islandExcite->load() > 0.5f;
+    s.sensitivity = p.islandSensitivity->load() * 0.01f;
+    s.decaySeconds = p.islandDecay->load();
+    s.brightness = p.islandBrightness->load() * 0.01;
+    s.octave = choice (p.islandOctave, 2) - 1;
+    s.spread = p.islandSpread->load() * 0.01f;
+    s.mix = mixFromPercent (p.islandMix->load());
+    islandSlot->setEnabled (p.islandOn->load() > 0.5f);
+    snap ? island->snapSettings (s) : island->setSettings (s);
+}
+
+void SunwaveAudioProcessor::applyDetectedKey (const island::DetectedKey& key)
+{
+    if (key.root < 0)
+        return;
+    for (const auto& [pid, value] : { std::pair { params::id::islandKey, key.root }, std::pair { params::id::islandScale, key.minor ? 1 : 0 } })
+        if (auto* param = state.getParameter (pid))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (value)));
+            param->endChangeGesture();
+        }
 }
 
 void SunwaveAudioProcessor::applyBreezeSettings (bool snap) noexcept
@@ -372,7 +413,7 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         midiState.process (midi, offset, offset + len);   // events of this chunk only
 
         const AudioView io { chunkPointers.data(), chans, len };
-        const ProcessContext ctx { chunkTime, midiState };
+        const ProcessContext ctx { chunkTime, midiState, 0 };
         processChunk (io, ctx);
     }
 
@@ -396,6 +437,7 @@ void SunwaveAudioProcessor::processChunk (const AudioView& io, const ProcessCont
 {
     // Input and output sanitising happen once per host block in processBlock().
     inputGain.process (io);
+    keyListener.push (io);      // only while Listen is recording
     mixer.pushDry (io);         // dry is taken after INPUT (INPUT trims the whole plugin)
     modulateWaveDrive (ctx, io.numSamples);
     echo->clearBus();           // refilled by ECHO if it runs, read by SHORE

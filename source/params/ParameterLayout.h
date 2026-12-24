@@ -93,6 +93,20 @@ struct ParamRefs
     std::atomic<float>* shoreDamping = nullptr;
     std::atomic<float>* shoreDuck = nullptr;
     std::atomic<float>* shoreMix = nullptr;
+
+    std::atomic<float>* islandOn = nullptr;
+    std::atomic<float>* islandModel = nullptr;
+    std::atomic<float>* islandTuning = nullptr;
+    std::atomic<float>* islandKey = nullptr;
+    std::atomic<float>* islandScale = nullptr;
+    std::atomic<float>* islandHold = nullptr;
+    std::atomic<float>* islandExcite = nullptr;
+    std::atomic<float>* islandSensitivity = nullptr;
+    std::atomic<float>* islandDecay = nullptr;
+    std::atomic<float>* islandBrightness = nullptr;
+    std::atomic<float>* islandOctave = nullptr;
+    std::atomic<float>* islandSpread = nullptr;
+    std::atomic<float>* islandMix = nullptr;
 };
 
 } // namespace sunwave::params

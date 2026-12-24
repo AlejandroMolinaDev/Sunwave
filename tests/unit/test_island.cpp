@@ -1,0 +1,309 @@
+// ISLAND: tuning in Key, Follow and MIDI, partials of each model, strikes, stability, key detection.
+#include "helpers/AllocGuard.h"
+#include "helpers/Analysis.h"
+#include "helpers/SignalGen.h"
+#include "helpers/TestHost.h"
+#include "modules/island/IslandModule.h"
+#include "params/ParamIDs.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+using namespace sunwave;
+using namespace sunwave::test;
+using Catch::Matchers::WithinAbs;
+namespace id = sunwave::params::id;
+
+namespace
+{
+    constexpr double sr = 48000.0;
+
+    void islandOn (TestHost& host, float tuning, float excite)
+    {
+        host.setParam (id::limiterOn, 0.0f);
+        host.setParam (id::islandOn, 1.0f);
+        host.setParam (id::islandTuning, tuning);
+        host.setParam (id::islandExcite, excite);
+        host.setParam (id::islandMix, 100.0f);
+        host.setParam (id::islandDecay, 4.0f);
+    }
+
+    /** What ISLAND adds: output minus the latency-aligned input. */
+    juce::AudioBuffer<float> effectOf (TestHost& host, const juce::AudioBuffer<float>& in,
+                                       const std::function<void (juce::MidiBuffer&, int, int)>& midi = {})
+    {
+        auto y = in;
+        host.process (y, {}, midi);
+        const auto dry = delayedBy (in, host.proc->getLatencySamples());
+        for (int c = 0; c < y.getNumChannels(); ++c)
+            y.addFrom (c, 0, dry, c, 0, y.getNumSamples(), -1.0f);
+        return y;
+    }
+
+    /** Frequency of the strongest spectral peak between lo and hi (parabolic, 1.37 s window). */
+    double peakHz (const float* x, double lo, double hi)
+    {
+        const auto p = powerSpectrum (x, 16);
+        const double bin = sr / 65536.0;
+        size_t best = static_cast<size_t> (lo / bin);
+        for (size_t k = best; k < static_cast<size_t> (hi / bin); ++k)
+            if (p[k] > p[best])
+                best = k;
+        const double a = std::log (p[best - 1]), b = std::log (p[best]), c = std::log (p[best + 1]);
+        return (static_cast<double> (best) + 0.5 * (a - c) / (a - 2 * b + c)) * bin;
+    }
+
+    double cents (double hz, double reference) { return 1200.0 * std::log2 (hz / reference); }
+
+    juce::AudioBuffer<float> hit (int n, double hz, double amplitude = 0.6)   // short decaying blip after 0.1 s
+    {
+        juce::AudioBuffer<float> b (2, n);
+        b.clear();
+        for (int i = 4800; i < n; ++i)
+            for (int c = 0; c < 2; ++c)
+                b.setSample (c, i, static_cast<float> (amplitude * std::exp (-(i - 4800) / 4000.0) * std::sin (twoPi * hz * (i - 4800) / sr)));
+        return b;
+    }
+} // namespace
+
+TEST_CASE ("ISLAND Key: resonances are notes of the scale within 5 cents", "[island]")
+{
+    for (int scale = 0; scale < island::numScales; ++scale)
+    {
+        CAPTURE (scale);
+        TestHost host;
+        islandOn (host, 1.0f, 1.0f);
+        host.setParam (id::islandKey, 6.0f);   // F#
+        host.setParam (id::islandScale, static_cast<float> (scale));
+        host.setParam (id::islandModel, 1.0f);
+        host.prepare (sr, 512);
+        juce::AudioBuffer<float> noise (2, 48000 + 65536);
+        std::mt19937 rng (1);
+        noise.clear();   // one second of noise, then the resonators ring alone
+        for (int i = 0; i < 47000; ++i)
+            for (int c = 0; c < 2; ++c)
+                noise.setSample (c, i, (static_cast<float> (rng()) / 4294967296.0f - 0.5f) * 0.6f);
+        const auto y = effectOf (host, noise);
+        for (int v = 0; v < 4; ++v)
+        {
+            const int note = 54 + island::scaleChord[static_cast<size_t> (scale)][static_cast<size_t> (v)];
+            CAPTURE (note);
+            CHECK (island::inScale (note, 6, scale));
+            const double hz = island::noteToHz (note);
+            CHECK (std::abs (cents (peakHz (y.getReadPointer (0) + 48000, hz * 0.975, hz * 1.025), hz)) < 5.0);
+        }
+    }
+}
+
+TEST_CASE ("ISLAND Follow: the resonator locks to the source within 10 cents", "[island]")
+{
+    for (double f : { 82.4, 220.0, 233.7, 659.3, 1318.5 })
+    {
+        CAPTURE (f);
+        TestHost host;
+        islandOn (host, 0.0f, 0.0f);
+        host.prepare (sr, 512);
+        auto in = hit (4800 + 9600 + 65536, f);
+        for (int i = 4800; i < 9600; ++i)   // hold the note 100 ms so its pitch is clear, then stop
+            for (int c = 0; c < 2; ++c)
+                in.setSample (c, i, static_cast<float> (0.5 * std::sin (twoPi * f * (i - 4800) / sr)));
+        for (int c = 0; c < 2; ++c)
+            in.clear (c, 9600, in.getNumSamples() - 9600);
+        const auto y = effectOf (host, in);
+        CHECK (std::abs (cents (peakHz (y.getReadPointer (0) + 14400, f * 0.9, f * 1.1), f)) < 10.0);
+    }
+}
+
+TEST_CASE ("ISLAND MIDI: voices follow the notes at their sample, Hold keeps them", "[island][midi]")
+{
+    for (float hold : { 0.0f, 1.0f })
+    {
+        CAPTURE (hold);
+        TestHost host;
+        islandOn (host, 2.0f, 0.0f);
+        host.setParam (id::islandHold, hold);
+        host.prepare (sr, 512);
+        auto midi = [] (juce::MidiBuffer& m, int start, int len)
+        {
+            auto at = [&] (int time, const juce::MidiMessage& msg) { if (time >= start && time < start + len) m.addEvent (msg, time - start); };
+            at (4700, juce::MidiMessage::noteOn (1, 57, 0.8f));
+            at (4700, juce::MidiMessage::noteOn (1, 64, 0.8f));
+            at (30000, juce::MidiMessage::noteOff (1, 57));
+            at (30000, juce::MidiMessage::noteOff (1, 64));
+        };
+        const auto y = effectOf (host, hit (4800 + 4800 + 65536, 1000.0), midi);
+        for (int note : { 57, 64 })
+        {
+            const double hz = island::noteToHz (note);
+            CAPTURE (note);
+            CHECK (std::abs (cents (peakHz (y.getReadPointer (0) + 9600, hz * 0.95, hz * 1.05), hz)) < 5.0);
+        }
+        // A second attack after the keys are up strikes only what Hold kept.
+        const auto again = effectOf (host, hit (4800 + 65536, 1000.0));
+        const double a = rms (y.getReadPointer (0) + 9600, 9600), b = rms (again.getReadPointer (0) + 9600, 9600);
+        CHECK ((hold > 0.5f ? b > 0.7 * a : b < 0.4 * a));
+    }
+}
+
+TEST_CASE ("ISLAND models: partials at the documented ratios, Marimba damps its highs", "[island]")
+{
+    for (int model = 0; model < island::numModels; ++model)
+    {
+        TestHost host;
+        islandOn (host, 2.0f, 0.0f);
+        host.setParam (id::islandModel, static_cast<float> (model));
+        host.setParam (id::islandBrightness, 100.0f);
+        host.prepare (sr, 512);
+        const auto y = effectOf (host, hit (4800 + 2400 + 65536, 3000.0), [] (juce::MidiBuffer& m, int start, int)
+        {
+            if (start == 0)
+                m.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
+        });
+        const auto& shape = island::modelShapes[static_cast<size_t> (model)];
+        for (size_t k = 0; k < 4; ++k)
+        {
+            const double hz = 220.0 * shape.ratio[k];
+            CAPTURE (model, k);
+            CHECK (std::abs (cents (peakHz (y.getReadPointer (0) + 7200, hz * 0.96, hz * 1.04), hz)) < 6.0);
+        }
+    }
+}
+
+TEST_CASE ("ISLAND strikes on attacks only, stays bounded at full excitation, and can be null", "[island][robustness]")
+{
+    SECTION ("a steady tone does not strike, an attack does")
+    {
+        TestHost host;
+        islandOn (host, 1.0f, 0.0f);
+        host.setParam (id::islandDecay, 0.2f);
+        host.prepare (sr, 512);
+        auto in = sine (2, 144000, 220.0, 0.3, sr);
+        for (int c = 0; c < 2; ++c)
+            in.applyGain (c, 96000, 48000, 1.0f);
+        const auto y = effectOf (host, in);
+        CHECK (y.getMagnitude (0, 0, 9600) > 0.05f);
+        CHECK (y.getMagnitude (0, 48000, 96000) < 1.0e-4f);
+    }
+    SECTION ("full excitation")
+    {
+        for (float model : { 0.0f, 3.0f })
+            for (float excite : { 0.0f, 1.0f })
+            {
+                TestHost host;
+                islandOn (host, 1.0f, excite);
+                host.setParam (id::islandModel, model);
+                host.setParam (id::islandSensitivity, 100.0f);
+                host.setParam (id::islandBrightness, 100.0f);
+                host.setParam (id::inputGain, 24.0f);
+                host.prepare (sr, 512);
+                auto in = makeTestSignal (2, 240000, sr, 3);
+                const auto y = effectOf (host, in);   // (the input gain makes this "wet + dry", still bounded)
+                const float peak = y.getMagnitude (0, y.getNumSamples());
+                CHECK (std::isfinite (peak));
+                CHECK (peak < 2.0f + 0.65f * 17.0f);
+            }
+    }
+    SECTION ("Mix 0")
+    {
+        TestHost host;
+        islandOn (host, 0.0f, 1.0f);
+        host.setParam (id::islandMix, 0.0f);
+        host.prepare (sr, 512);
+        const auto in = makeTestSignal (2, 24000, sr, 3);
+        auto y = in;
+        host.process (y);
+        CHECK (bitIdentical (y, delayedBy (in, host.proc->getLatencySamples())));
+    }
+}
+
+TEST_CASE ("ISLAND: any block partition is bit-identical, MIDI included", "[island][blocks][midi]")
+{
+    auto run = [] (std::function<int()> sizes, float tuning)
+    {
+        TestHost host (2, 2, sr, 512);
+        islandOn (host, tuning, 0.0f);
+        host.prepare (sr, 512);
+        juce::AudioBuffer<float> y (2, 60000);
+        const auto pluck = standardInputs (sr)[0].signal;
+        for (int i = 0; i < 60000; ++i)
+        {
+            y.setSample (0, i, pluck.left[static_cast<size_t> (i)]);
+            y.setSample (1, i, pluck.right[static_cast<size_t> (i)]);
+        }
+        host.process (y, sizes, [] (juce::MidiBuffer& m, int start, int len)
+        {
+            for (int k = 0; k < 12; ++k)
+                for (bool on : { true, false })
+                    if (const int time = k * 4999 + (on ? 7 : 4000); time >= start && time < start + len)
+                        m.addEvent (on ? juce::MidiMessage::noteOn (1, 50 + 3 * k, 0.7f) : juce::MidiMessage::noteOff (1, 50 + 3 * k), time - start);
+        });
+        return y;
+    };
+    for (float tuning : { 0.0f, 1.0f, 2.0f })
+    {
+        CAPTURE (tuning);
+        const auto ref = run ({}, tuning);
+        std::mt19937 rng (6);
+        std::uniform_int_distribution<int> dist (1, 900);
+        CHECK (bitIdentical (ref, run ([&] { return dist (rng); }, tuning)));
+        CHECK (bitIdentical (ref, run ([] { return 1; }, tuning)));
+    }
+}
+
+TEST_CASE ("ISLAND: changes do not click or allocate, mono and every rate work", "[island][realtime]")
+{
+    for (double rate : { 44100.0, 96000.0, 192000.0 })
+    {
+        CAPTURE (rate);
+        TestHost host (1, 1, rate, 256);
+        islandOn (host, 1.0f, 1.0f);
+        host.prepare (rate, 256);
+        const std::vector<std::pair<const char*, float>> changes {
+            { id::islandKey, 2.0f }, { id::islandScale, 3.0f }, { id::islandModel, 1.0f }, { id::islandOctave, 2.0f }, { id::islandTuning, 0.0f },
+            { id::islandDecay, 0.3f }, { id::islandBrightness, 90.0f }, { id::islandExcite, 0.0f }, { id::islandMix, 20.0f }, { id::islandOn, 0.0f },
+        };
+        const int part = static_cast<int> (rate * 0.2);
+        auto y = sine (1, (static_cast<int> (changes.size()) + 1) * part, 220.0, 0.1, rate);
+        host.processRange (y, 0, part);
+        int pos = part;
+        for (const auto& [pid, v] : changes)
+        {
+            host.setParam (pid, v);
+            ScopedAllocCounter guard;
+            host.processRange (y, pos, part);
+            CHECK (guard.allocations() == 0);
+            pos += part;
+        }
+        float step = 0.0f;
+        for (int i = part / 2; i < y.getNumSamples(); ++i)
+            step = std::max (step, std::abs (y.getSample (0, i) - y.getSample (0, i - 1)));
+        CHECK (step < 0.03f * static_cast<float> (48000.0 / rate) + 0.01f);
+    }
+}
+
+TEST_CASE ("Listen finds the key of a chord progression", "[island][key]")
+{
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        CAPTURE (rate);
+        TestHost host (2, 2, rate, 512);
+        auto& listener = host.proc->getKeyListener();
+        CHECK (listener.finish().root == -1);   // nothing recorded
+        for (const auto& [name, s] : standardInputs (rate))
+            if (name == "chords")
+            {
+                juce::AudioBuffer<float> b (2, static_cast<int> (s.left.size()));
+                b.copyFrom (0, 0, s.left.data(), b.getNumSamples());
+                b.copyFrom (1, 0, s.right.data(), b.getNumSamples());
+                listener.start();
+                host.process (b);
+            }
+        CHECK (listener.progress() > 0.5f);
+        const auto key = listener.finish();
+        CHECK (key.root == 6);   // F# minor
+        CHECK (key.minor);
+        host.proc->applyDetectedKey (key);
+        CHECK (host.proc->getState().getRawParameterValue (id::islandKey)->load() == 6.0f);
+        CHECK (host.proc->getState().getRawParameterValue (id::islandScale)->load() == 1.0f);
+    }
+}

@@ -320,8 +320,8 @@ escenas (F6).
     salto o el loop.
   - La línea de compás se busca en la cuadrícula actual, hacia atrás o hacia adelante, lo
     que también funciona tras un cambio de compás.
-  - La posición alrededor de un salto o loop se resolvió en la F3 (D-028). El MIDI sigue sin
-    desplazarse: queda para ISLAND (F5).
+  - La posición alrededor de un salto o loop se resolvió en la F3 (D-028). El MIDI se resolvió
+    en la F5 (D-033).
 - Decisiones por muestra o en límites absolutos también en: rampas de Symmetry, cambios de
   curva, TONE al volver al bypass (solo en el límite del intervalo; si una ganancia empieza a
   moverse a mitad de intervalo, arranca ahí con coeficientes planos), WIDTH identidad y
@@ -437,3 +437,40 @@ Sin el arreglo falla igual que en macOS.
 - Vaciar segundos de audio pararía el hilo de audio, así que las líneas de retardo se
   "olvidan" en tiempo constante: lo anterior al reset se lee como silencio.
 - La cola que se informa al host es 0 con los módulos apagados.
+
+## D-032 — Encendido y apagado de los módulos con cola · F4 · aceptada
+La primera versión bajaba la entrada del módulo al apagarlo. Eso soltaba el ducking (el efecto
+subía hasta 18 dB al apagarlo), descuadraba el envío a SHORE y cortaba la cola en seco
+(hallazgos del revisor). Ahora:
+- El módulo recibe siempre la señal completa, más dos ganancias por muestra: `feed` (lo que
+  entra al efecto) y `level` (lo que sale).
+- La cola se apaga con un fade en su último cuarto (5 s como máximo) y termina en una muestra
+  exacta. Si se alarga Decay mientras suena, la cola se alarga.
+- El nivel de SHORE se toma antes de las ganancias de decay: cambia menos de 3 dB entre 0.4 y
+  3 s.
+- Tape oscila alrededor de su tiempo, no por detrás. Clean sigue las rampas de tempo
+  deslizando, porque los crossfades encadenados hacían un peine.
+
+## D-033 — ISLAND · F5 · aceptada
+- **Resonadores:** 4 voces × 8 modos por rotación compleja. Cambiar la afinación conserva el
+  estado, así que no hay clicks. Parciales (los tests los comprueban a ±6 cents):
+
+  | Modelo | Parciales |
+  |---|---|
+  | Steel | 1 : 2.002 : 3.007 : 4.016 : 5.03 … (casi armónico, algo estirado) |
+  | Marimba | 1 : 3.9 : 9.2 : 16.2 … |
+  | Kalimba | 1 : 2.76 : 5.4 : 6.27 … |
+  | Bamboo | 1 : 2.98 : 4.95 : 6.9 … (tubo cerrado, impares) |
+
+- **Follow** usa YIN sobre una copia a ~16 kHz, con el análisis repartido entre muestras
+  (costo constante). El golpe suena al instante con la última afinación, y se corrige en unos
+  50 ms, cuando dos lecturas coinciden. Esperar la nota se oiría como un eco.
+- **Key** lleva la nota detectada a la nota más cercana de la escala. Si la fuente es
+  polifónica (unos 60 ms sin altura clara), abre 4 notas que resumen la escala. Follow cae al
+  mismo acorde, como pide el SPEC.
+- **MIDI:** los eventos llevan marca de tiempo y se leen con el retraso del audio (60
+  muestras). El resultado es bit-idéntico con cualquier bloque. Con más de 4 notas ganan las
+  últimas.
+- **Listen:** el hilo de audio solo copia hasta 8 s de entrada. El análisis (perfil de alturas
+  contra los 24 perfiles mayores y menores) corre en el hilo de mensajes. Solo distingue mayor y
+  menor; los modos y pentatónicas se eligen a mano.

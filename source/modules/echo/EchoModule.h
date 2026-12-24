@@ -105,6 +105,7 @@ private:
 
     void apply (const EchoSettings& s, bool snap) noexcept;
     double targetDelay (const TransportState& t) const noexcept;
+    void updateTail (double seconds) noexcept;
     float runSpring (Channel& c, float x) noexcept;
 
     dsp::SincTable sinc;

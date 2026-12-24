@@ -7,6 +7,8 @@
 #include "modules/echo/EchoModule.h"
 #include "modules/io/DryWetMixer.h"
 #include "modules/io/GainStage.h"
+#include "modules/island/IslandModule.h"
+#include "modules/island/KeyListener.h"
 #include "modules/limiter/SoftLimiter.h"
 #include "modules/shore/ShoreModule.h"
 #include "modules/tide/TideModule.h"
@@ -91,7 +93,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // --- Sunwave ---------------------------------------------------------
-    static constexpr int stateVersion = 4;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE; 4: ECHO, SHORE
+    static constexpr int stateVersion = 5;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE; 4: ECHO, SHORE; 5: ISLAND
     static constexpr double tailMargin = 1.5;   // SPEC 12: real tail x 1.5
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
@@ -110,6 +112,11 @@ public:
     /** WAVE input frames for the visor (UI thread reads, audio thread writes). */
     ScopeTap& getWaveScope() noexcept { return wave->scope(); }
 
+    /** ISLAND's Listen button (message thread): records the input and detects its key. */
+    island::KeyListener& getKeyListener() noexcept { return keyListener; }
+    /** Writes the detected key into the KEY and SCALE parameters. Message thread. */
+    void applyDetectedKey (const island::DetectedKey& key);
+
     /** TIDE's LFO right now (-1 .. +1), for the UI light. */
     float getTideValue() const noexcept { return tide->currentValue(); }
 
@@ -125,6 +132,7 @@ private:
     void applyModuleSettings (bool snap) noexcept;
     void applyBreezeSettings (bool snap) noexcept;
     void applyTideSettings (bool snap) noexcept;
+    void applyIslandSettings (bool snap) noexcept;
     void applyEchoSettings (bool snap) noexcept;
     void applyShoreSettings (bool snap) noexcept;
     void modulateWaveDrive (const ProcessContext& ctx, int numSamples) noexcept;
@@ -140,8 +148,9 @@ private:
     DryWetMixer mixer;
     SoftLimiter limiter;
 
-    // Chain modules (owned by `chain`, in SPEC order: WAVE, BREEZE, TIDE, ECHO, SHORE, TONE, WIDTH).
+    // Chain modules (owned by `chain`, in SPEC order: WAVE, ISLAND, BREEZE, TIDE, ECHO, SHORE, TONE, WIDTH).
     wave::WaveModule* wave = nullptr;
+    island::IslandModule* island = nullptr;
     breeze::BreezeModule* breeze = nullptr;
     tide::TideModule* tide = nullptr;
     echo::EchoModule* echo = nullptr;
@@ -149,12 +158,15 @@ private:
     ToneModule* tone = nullptr;
     WidthModule* width = nullptr;
     ModuleSlot* waveSlot = nullptr;
+    ModuleSlot* islandSlot = nullptr;
     ModuleSlot* breezeSlot = nullptr;
     ModuleSlot* tideSlot = nullptr;
     ModuleSlot* echoSlot = nullptr;
     ModuleSlot* shoreSlot = nullptr;
     ModuleSlot* toneSlot = nullptr;
     ModuleSlot* widthSlot = nullptr;
+
+    island::KeyListener keyListener;
 
     // TIDE's fourth destination: WAVE comes before TIDE in the chain, so its Drive is moved by a
     // twin of TIDE's LFO, evaluated at the musical time of the audio inside WAVE.

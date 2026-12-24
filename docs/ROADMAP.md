@@ -6,7 +6,7 @@
 | 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** CI verde en los 3 sistemas (863162c). Pendiente: verificación del dueño en FL Studio |
 | 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
 | 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | **Implementada.** La pestaña llega con la UI de la F7 |
-| 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | Pendiente |
+| 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | **Implementada.** La pestaña llega con la UI de la F7. Pendiente: aprobación de oído del dueño |
 | 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | Pendiente |
 | 7 | UI final (sección 11), 3 temas, fuente OFL embebida, tooltips completos | Pendiente |
 | 8 | 48 presets + navegador + guías (`GUIA_USUARIO_es.md`, `COMO_FUNCIONA.md`) | Pendiente |
@@ -87,8 +87,14 @@
   por espacio, colas al apagar, nulls, particiones, clicks y cero alocaciones.
 - **CPU:** ECHO 0.7 %, SHORE 0.7 %, todo encendido 5.6 % de un núcleo.
 
+## Fase 5: qué hay
+- **ISLAND:** Steel, Marimba, Kalimba y Bamboo; Follow, Key y MIDI con Hold; Strike y
+  Sympathetic; botón Listen (el motor; el botón llega en la F7).
+- **CPU:** ver la tabla de la F9.
+- **Tests:** notas de la escala ±5 cents, Follow ±10 cents de 82 a 1318 Hz, MIDI, parciales de
+  cada modelo, golpes solo en los ataques, estabilidad, particiones y detección de tonalidad.
+
 ## Notas para fases siguientes
-- F5: el MIDI todavía no se desplaza por la latencia de WAVE (60 muestras); ISLAND lo necesita.
 - F9: abaratar BREEZE (senos y deriva por muestra).
 - F9: evaluar ADAA2 o 8× para Warm y Fold a drive alto (D-024), un limitador con true peak
   (D-025) y optimizar el `logcosh` de Warm.

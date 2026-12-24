@@ -58,7 +58,7 @@ namespace
                 std::fill (l.begin(), l.end(), 0.0f);
             pos = 0;
         }
-        void process (const AudioView& io, const ProcessContext&) noexcept override
+        void process (const AudioView& io, const ProcessContext& ctx) noexcept override
         {
             int p = pos;
             for (int i = 0; i < io.numSamples; ++i)
@@ -67,8 +67,8 @@ namespace
                 {
                     float& slot = lines[static_cast<size_t> (c)][static_cast<size_t> (p)];
                     const float delayed = slot;
-                    slot = io.channel (c)[i];
-                    io.channel (c)[i] += 0.5f * delayed;
+                    slot = io.channel (c)[i] * (ctx.feed != nullptr ? ctx.feed[i] : 1.0f);
+                    io.channel (c)[i] += 0.5f * delayed * (ctx.level != nullptr ? ctx.level[i] : 1.0f);
                 }
                 p = (p + 1) % delay;
             }
@@ -454,10 +454,16 @@ namespace
             h.setParam (id::shoreOn, shore ? 1.0f : 0.0f);
             h.setParam (id::shoreSpace, 1.0f);
         };
+        auto island = [] (TestHost& h)
+        {
+            h.setParam (id::islandOn, 1.0f);
+            h.setParam (id::islandExcite, 1.0f);
+        };
+        cases.push_back ({ .name = "ISLAND sympathetic", .setup = island });
         cases.push_back ({ .name = "ECHO Dub, ping-pong", .setup = [space] (TestHost& h) { space (h, true, false); } });
         cases.push_back ({ .name = "SHORE Cabana", .setup = [space] (TestHost& h) { space (h, false, true); } });
         auto all = waveCase ("everything on, WAVE 4x", 0, 4, true);
-        all.setup = [moving, space, wave = all.setup] (TestHost& h) { wave (h); moving (h, true, true); space (h, true, true); };
+        all.setup = [moving, space, island, wave = all.setup] (TestHost& h) { wave (h); moving (h, true, true); space (h, true, true); island (h); };
         cases.push_back (all);
 #endif
         std::printf ("%-36s %14s\n", "scenario (48 kHz, stereo out)", "% RT (1 core)");

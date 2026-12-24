@@ -30,6 +30,9 @@ void ModuleSlot::prepare (const ProcessSpec& spec, float* sharedScratch)
         dryScratch = ownScratch.data();
     }
 
+    feedGain.assign (module->hasTail() ? static_cast<size_t> (maxBlock) : 0, 0.0f);
+    levelGain = feedGain;
+
     fadeLength = static_cast<int> (std::max (1.0, std::round (fadeSeconds * sampleRate)));
     module->prepare (spec);
 
@@ -47,7 +50,7 @@ void ModuleSlot::reset() noexcept
     // After a reset the slot jumps straight to the requested state (no fade).
     state = enabledTarget ? State::on : State::off;
     fadePos = enabledTarget ? fadeLength : 0;
-    tailSamplesLeft = 0;
+    tailPlayed = 0;
     dryDelay.reset();
     module->reset();
 }
@@ -61,6 +64,7 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
         {
             module->reset();
             fadePos = -std::max (0, module->warmUpSamples());   // unheard until 0
+            tailLength = 0;
             state = State::fadingIn;
         }
         else if (state == State::fadingOut || state == State::tail)
@@ -71,6 +75,7 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
     else if (state == State::on || state == State::fadingIn)
     {
         state = State::fadingOut;
+        tailLength = 0;
     }
 
     const int chans = std::min (io.numChannels, numChannels);
@@ -96,7 +101,48 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
         return;
     }
 
-    crossfade (io, ctx);
+    if (module->hasTail())
+        fadeTailModule (io, ctx);
+    else
+        crossfade (io, ctx);
+}
+
+void ModuleSlot::fadeTailModule (const AudioView& io, const ProcessContext& ctx) noexcept
+{
+    const int n = std::min (io.numSamples, maxBlock);
+    const int direction = state == State::fadingIn ? 1 : -1;
+    // Settings can lengthen the tail while it rings.
+    tailLength = std::max (tailLength, static_cast<long long> (std::ceil (module->tailSeconds() * sampleRate)));
+    const long long fadeOut = std::clamp (tailLength / 4, 1LL, static_cast<long long> (5.0 * sampleRate));
+
+    for (int i = 0; i < n; ++i)
+    {
+        fadePos = std::clamp (fadePos + direction, 0, fadeLength);
+        tailPlayed = fadePos > 0 ? 0 : tailPlayed + 1;
+        const long long left = std::max (0LL, tailLength - tailPlayed);
+        feedGain[static_cast<size_t> (i)] = static_cast<float> (fadePos) / static_cast<float> (fadeLength);
+        levelGain[static_cast<size_t> (i)] = left >= fadeOut ? 1.0f : static_cast<float> (left) / static_cast<float> (fadeOut);
+    }
+
+    ProcessContext fading = ctx;
+    fading.feed = feedGain.data();
+    fading.level = levelGain.data();
+    module->process ({ io.channels, io.numChannels, n }, fading);
+
+    if (state == State::fadingIn)
+    {
+        if (fadePos == fadeLength)
+            state = State::on;
+    }
+    else if (fadePos == 0)
+    {
+        state = State::tail;
+        if (tailPlayed >= tailLength)
+        {
+            state = State::off;
+            module->reset();
+        }
+    }
 }
 
 void ModuleSlot::crossfade (const AudioView& io, const ProcessContext& ctx) noexcept
@@ -124,51 +170,18 @@ void ModuleSlot::crossfade (const AudioView& io, const ProcessContext& ctx) noex
         }
     };
 
-    const bool tailModule = module->hasTail();
     float g[fadeChunk];
-
-    if (tailModule)
+    module->process (io, ctx);
+    for (int start = 0; start < n; start += fadeChunk)
     {
-        // Additive module: fade its input, keep its output (the tail) running.
-        for (int start = 0; start < n; start += fadeChunk)
+        const int len = std::min (fadeChunk, n - start);
+        fillGains (g, start, len);
+        for (int c = 0; c < chans; ++c)
         {
-            const int len = std::min (fadeChunk, n - start);
-            fillGains (g, start, len);
-            for (int c = 0; c < chans; ++c)
-            {
-                float* x = io.channel (c) + start;
-                for (int j = 0; j < len; ++j)
-                    x[j] *= g[j];
-            }
-        }
-        module->process (io, ctx);
-        for (int start = 0; start < n; start += fadeChunk)
-        {
-            const int len = std::min (fadeChunk, n - start);
-            fillGains (g, start, len);
-            for (int c = 0; c < chans; ++c)
-            {
-                float* x = io.channel (c) + start;
-                const float* d = dryScratch + c * maxBlock + start;
-                for (int j = 0; j < len; ++j)
-                    x[j] += d[j] * (1.0f - g[j]);
-            }
-        }
-    }
-    else
-    {
-        module->process (io, ctx);
-        for (int start = 0; start < n; start += fadeChunk)
-        {
-            const int len = std::min (fadeChunk, n - start);
-            fillGains (g, start, len);
-            for (int c = 0; c < chans; ++c)
-            {
-                float* x = io.channel (c) + start;
-                const float* d = dryScratch + c * maxBlock + start;
-                for (int j = 0; j < len; ++j)
-                    x[j] = x[j] * g[j] + d[j] * (1.0f - g[j]);
-            }
+            float* x = io.channel (c) + start;
+            const float* d = dryScratch + c * maxBlock + start;
+            for (int j = 0; j < len; ++j)
+                x[j] = x[j] * g[j] + d[j] * (1.0f - g[j]);
         }
     }
 
@@ -181,24 +194,7 @@ void ModuleSlot::crossfade (const AudioView& io, const ProcessContext& ctx) noex
     }
     else if (state == State::fadingOut && fadePos == 0)
     {
-        if (tailModule)
-        {
-            state = State::tail;
-            tailSamplesLeft = static_cast<long long> (std::ceil (module->tailSeconds() * sampleRate));
-        }
-        else
-        {
-            state = State::off;
-        }
-    }
-    else if (state == State::tail)
-    {
-        tailSamplesLeft -= n;
-        if (tailSamplesLeft <= 0)
-        {
-            state = State::off;
-            module->reset();
-        }
+        state = State::off;
     }
 }
 

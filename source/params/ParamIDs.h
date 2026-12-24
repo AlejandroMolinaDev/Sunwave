@@ -12,6 +12,7 @@ inline constexpr int versionPhase1 = 1;
 inline constexpr int versionPhase2 = 2;
 inline constexpr int versionPhase3 = 3;
 inline constexpr int versionPhase4 = 4;
+inline constexpr int versionPhase5 = 5;
 
 namespace id
 {
@@ -93,6 +94,21 @@ namespace id
     inline constexpr const char* shoreDamping    = "shore_damping";
     inline constexpr const char* shoreDuck       = "shore_duck";
     inline constexpr const char* shoreMix        = "shore_mix";
+
+    // Phase 5: ISLAND
+    inline constexpr const char* islandOn        = "island_on";
+    inline constexpr const char* islandModel     = "island_model";
+    inline constexpr const char* islandTuning    = "island_tuning";
+    inline constexpr const char* islandKey       = "island_key";
+    inline constexpr const char* islandScale     = "island_scale";
+    inline constexpr const char* islandHold      = "island_hold";
+    inline constexpr const char* islandExcite    = "island_excite";
+    inline constexpr const char* islandSensitivity = "island_sensitivity";
+    inline constexpr const char* islandDecay     = "island_decay";
+    inline constexpr const char* islandBrightness = "island_brightness";
+    inline constexpr const char* islandOctave    = "island_octave";
+    inline constexpr const char* islandSpread    = "island_spread";
+    inline constexpr const char* islandMix       = "island_mix";
 } // namespace id
 
 namespace range

@@ -10,7 +10,7 @@ namespace
 {
     constexpr double twoPi = 6.28318530717958647693;
     constexpr double maxPreDelaySeconds = 0.5;
-    constexpr double modulationMs = 0.12;
+    constexpr double modulationMs = 0.35;   // enough to blur the modes of the network, too little to detune
 
     // Mutually incommensurate line lengths (ms) at scale 1, and slow LFO rates (Hz).
     constexpr double lineMs[] { 29.71, 37.13, 41.17, 47.39, 53.03, 61.27, 67.43, 73.91 };
@@ -119,6 +119,7 @@ void ShoreModule::apply (const ShoreSettings& s, bool snap) noexcept
     if (snap)
         current = s.space;
     ducker.setAmountDb (s.duckDb);
+    tail.store (s.decaySeconds + maxPreDelaySeconds, std::memory_order_relaxed);
 }
 
 void ShoreModule::updateControls (bool snap) noexcept
@@ -192,10 +193,10 @@ void ShoreModule::process (const AudioView& io, const ProcessContext& ctx) noexc
 {
     const int chans = std::min (io.numChannels, 2);
     const double beats = preDelays[std::clamp (settings.preDelaySync, 0, numPreDelays - 1)].beats;
-    const double preSeconds = std::clamp (beats > 0.0 ? beats * 60.0 / ctx.transport.bpm : settings.preDelayMs * 0.001,
-                                          0.0, maxPreDelaySeconds);
+    double preSeconds = beats > 0.0 ? beats * 60.0 / ctx.transport.bpm : settings.preDelayMs * 0.001;
+    while (preSeconds > maxPreDelaySeconds)   // slow tempos: still on the grid
+        preSeconds *= 0.5;
     preDelayGlide.setTarget (dsp::SincDelay::minDelay + preSeconds * sampleRate);
-    tail.store (settings.decaySeconds + preSeconds + 0.2, std::memory_order_relaxed);
 
     for (int i = 0; i < io.numSamples; ++i)
     {
@@ -221,7 +222,7 @@ void ShoreModule::process (const AudioView& io, const ProcessContext& ctx) noexc
             loudest = std::max (loudest, std::abs (in));
             if (echoBus != nullptr && echoBus->withheld[static_cast<size_t> (source)] != nullptr)
                 in -= echoBus->withheld[static_cast<size_t> (source)][i];
-            preDelay[k].push (in);
+            preDelay[k].push (in * (ctx.feed != nullptr ? ctx.feed[i] : 1.0f));
             const double y = inputHigh[k].process (preDelay[k].read (sinc, pre), inputHighC);
             x[c] = fade * static_cast<float> (inputLow[k].process (y, inputLowC));
         }
@@ -249,17 +250,19 @@ void ShoreModule::process (const AudioView& io, const ProcessContext& ctx) noexc
             }
 
         // --- late network: read, two-band decay, orthogonal (Hadamard) feedback
-        std::array<float, numLines> s;
+        std::array<float, numLines> s, tap;
         for (size_t k = 0; k < s.size(); ++k)
         {
             length[k] += lengthStep[k];
             lowGain[k] += lowStep[k];
             highGain[k] += highStep[k];
             const float y = line[k].read (length[k] - 1.0);
+            tap[k] = y;
             split[k] += splitCoeff * (y - split[k]);
             s[k] = lowGain[k] * split[k] + highGain[k] * (y - split[k]);
         }
-        const float left = s[0] - s[2] + s[4] - s[6], right = s[1] - s[3] + s[5] - s[7];
+        // The output is taken before the decay gains: its level does not depend on them.
+        const float left = tap[0] - tap[2] + tap[4] - tap[6], right = tap[1] - tap[3] + tap[5] - tap[7];
         for (size_t half = 1; half < s.size(); half <<= 1)
             for (size_t a = 0; a < s.size(); a += 2 * half)
                 for (size_t b = a; b < a + half; ++b)
@@ -273,7 +276,7 @@ void ShoreModule::process (const AudioView& io, const ProcessContext& ctx) noexc
 
         // --- output
         outputGain += outputStep;
-        const float gain = mix.next() * fade * ducker.next (loudest);
+        const float gain = mix.next() * fade * ducker.next (loudest) * (ctx.level != nullptr ? ctx.level[i] : 1.0f);
         const float wet[2] { gain * (0.5f * outputGain * left + 0.35f * earlyGain * reflections[0]),
                              gain * (0.5f * outputGain * right + 0.35f * earlyGain * reflections[1]) };
         if (chans > 1)
