@@ -74,9 +74,8 @@ void SunwaveAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     numProcessChannels = juce::jlimit (1, 2, getTotalNumOutputChannels());
 
     const ProcessSpec spec { sampleRate, preparedBlockSize, numProcessChannels };
-    applyModuleSettings (true);   // slots start in the requested on/off state, modules with their values
-    chain.prepare (spec);
-    applyModuleSettings (true);
+    applyModuleSettings (true);   // slots start in the requested on/off state (snapParameters() below
+    chain.prepare (spec);         // sets the modules' values again after prepare)
     limiter.prepare (sampleRate);
     corrLR = corrLL = corrRR = 0.0;
     corrCoeff = std::exp (-1.0 / (0.3 * sampleRate));   // ~300 ms correlation window
@@ -242,7 +241,6 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         storeMax (ui.outputPeak[static_cast<size_t> (c)], sanitizeAndPeak (buffer.getWritePointer (c), numSamples));
 
     updateCorrelation (buffer, chans, numSamples);
-    ui.waveEngineRunning.store (waveSlot->isProcessing() && wave->engineRunning(), std::memory_order_relaxed);
 
     ui.lastBlockSize.store (numSamples, std::memory_order_relaxed);
     ui.lastNote.store (midiState.lastNote(), std::memory_order_relaxed);

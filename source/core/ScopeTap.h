@@ -47,8 +47,9 @@ public:
                 f.samples[static_cast<size_t> (f.length++)] = x;
                 if (f.length == frameSize)
                 {
-                    writeIndex = middle.exchange (writeIndex, std::memory_order_acq_rel);
-                    fresh.store (true, std::memory_order_release);
+                    // Publish: the "new" bit travels with the index (one atomic), so the reader can
+                    // never take a stale frame for a new one.
+                    writeIndex = middle.exchange (writeIndex | newBit, std::memory_order_acq_rel) & indexMask;
                     capturing = false;
                     cooldown = cooldownSamples;
                 }
@@ -60,9 +61,9 @@ public:
     /** UI thread: returns the newest complete frame (or nullptr if nothing new). */
     const Frame* pull() noexcept
     {
-        if (! fresh.exchange (false, std::memory_order_acq_rel))
+        if ((middle.load (std::memory_order_acquire) & newBit) == 0)
             return nullptr;
-        readIndex = middle.exchange (readIndex, std::memory_order_acq_rel);
+        readIndex = middle.exchange (readIndex, std::memory_order_acq_rel) & indexMask;
         return &frames[static_cast<size_t> (readIndex)];
     }
 
@@ -75,9 +76,9 @@ public:
     }
 
 private:
+    static constexpr int newBit = 4, indexMask = 3;
     std::array<Frame, 3> frames {};
-    std::atomic<int> middle { 1 };
-    std::atomic<bool> fresh { false };
+    std::atomic<int> middle { 1 };   // index of the middle buffer | newBit when it holds a new frame
     int writeIndex = 0;   // audio thread only
     int readIndex = 2;    // UI thread only
     bool capturing = false;

@@ -2,6 +2,7 @@
 
 #include "core/MathUtils.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -20,15 +21,20 @@ namespace sunwave
  * the original branchy loop behaved too (tests/unit/test_equivalence.cpp checks it). Either
  * way our arithmetic flushes denormals, so they cannot slow our DSP down.
  */
+/** Largest magnitude let through (+60 dBFS). Anything louder is garbage, not audio: a single
+ *  sample of e.g. 3e38 would overflow the oversampling filters and latch NaN into filter states. */
+inline constexpr float sanitizeLimit = 1000.0f;
+
 [[nodiscard]] inline float sanitizeSample (float x) noexcept
 {
     const float a = std::abs (x);
     const bool keep = (a <= std::numeric_limits<float>::max())
                       && (a >= std::numeric_limits<float>::min() || exactlyEqual (a, 0.0f));
-    return keep ? x : 0.0f;
+    return keep ? std::clamp (x, -sanitizeLimit, sanitizeLimit) : 0.0f;
 }
 
-/** Replaces NaN/Inf (and, outside DAZ, denormals) with 0, in place. Branch-free, vectorisable. */
+/** Replaces NaN/Inf (and, outside DAZ, denormals) with 0 and clamps to +-sanitizeLimit, in place.
+ *  Branch-free, vectorisable. Audio within +-1000 is untouched bit for bit. */
 inline void sanitize (float* data, int numSamples) noexcept
 {
     for (int i = 0; i < numSamples; ++i)

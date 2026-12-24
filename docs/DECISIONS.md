@@ -182,13 +182,16 @@ rizado de ±0.01 dB.
 
 **Decisión:** FIR de máxima calidad para 2× y 4×. JUCE da 49 y 59.5 muestras de latencia;
 se rellenan con un retardo entero al ritmo sobremuestreado (sin Thiran) hasta **60
-muestras**, que son 1.25 ms a 48 kHz e independientes del sample rate. Con eso la latencia
+muestras**, que son 1.25 ms a 48 kHz e independientes del sample rate. Dentro de esas 60
+están también las 2 muestras sobremuestreadas del propio motor (ADAA + compensación, D-024). Con eso la latencia
 es constante (D-004) y entera, y la señal original queda alineada de forma exacta.
 
 ## D-022 — Mono Bass como interruptor, activado por defecto · F2 · aceptada por el dueño
 El SPEC pide graves siempre mono por debajo de 120 Hz, pero entonces WIDTH al 100 % no podría
 ser un null exacto (D-001). Se resuelve con un interruptor "Mono Bass", activado por
-defecto, que filtra el side con LR4 a 120 Hz. El null de D-001 se define con Mono Bass
+defecto, que filtra el side con LR4 a 120 Hz (HP4) y pasa el mid por el allpass LR4
+equivalente (LP4 + HP4). Así mid y side conservan la misma fase por encima del cruce: una
+señal solo en L sigue solo en L (< −60 dB en R desde 1 kHz); antes el side giraba ~20°. El null de D-001 se define con Mono Bass
 apagado (o con WIDTH apagado).
 
 ## D-023 — Módulos nuevos apagados al cargar · F2 · aceptada por el dueño
@@ -203,16 +206,40 @@ escenas (F6).
   - Round: clip cúbico seguido de un pasa-bajos que baja con el drive
     (5 kHz × 2^(−drive/12)).
   - Fold: plegado senoidal.
-  - Glass: Chebyshev T2–T6 con pesos de campana (0.50, −0.30, −0.40, −0.15, 0.25). Los
-    signos se buscaron para controlar el pico: +0.6 dB frente a +4.9 dB si fueran todos
-    positivos.
+  - Glass: Chebyshev T2–T6 con pesos de campana de magnitud (0.50, 0.30, 0.40, 0.15, 0.25),
+    con signos (+, −, +, −, −) elegidos por búsqueda exhaustiva. Los signos solo cambian la
+    fase de cada armónico, pero deciden dos cosas:
+    - **DC al final de las notas:** los términos pares tienen parte constante (T2(0) = −1,
+      T4(0) = 1, T6(0) = −1). Un seno a fondo de escala no tiene DC, pero mientras la señal
+      está por debajo de la envolvente retenida (decaimientos, final de nota) queda un
+      offset de hasta |w2 − w4 + w6| · amount · envolvente, que el bloqueador de DC convierte
+      en un "golpe" grave. Con los signos anteriores (0.50, −0.30, −0.40, −0.15, 0.25) eran
+      1.15: tras una nota de 0.5 a +18 dB quedaba una cola de 0.54. Ahora son 0.15 (0.07 en
+      ese caso; peor caso durante un decaimiento 0.44).
+    - **Pico:** +1.3 dB a amount 0.5 y +3.9 dB a amount 1 (antes +0.7 / +3.1 dB; todos
+      positivos daría +5.1 / +8.3 dB).
+  - Warm y las curvas asimétricas también generan DC proporcional al nivel (como cualquier
+    saturador asimétrico; ≈ tanh(b)). El bloqueador de 5 Hz lo quita, y al final de una nota
+    deja una cola infrasónica de esa magnitud (0.33 con +18 dB sin auto-gain). Es el
+    comportamiento esperado y queda documentado.
 - **Glass sin aliasing por construcción:** genera los armónicos desde una copia limitada a
   fs_os/12 y normalizada por una envolvente con hold, así que el timbre no depende del nivel.
   El hold se renueva con picos dentro del 0.5 %; antes, con igualdad exacta, la envolvente
   hacía un diente de sierra cada 20 ms que generaba ruido.
+- **Glass:** el hold dura 50 ms (más que un periodo hasta 20 Hz) y la envolvente se limita a
+  +24 dBFS, así que una muestra basura se recupera en menos de 0.5 s.
 - **ADAA de primer orden** en Warm, Round y Fold. Mientras Symmetry está en rampa, el bias
-  se actualiza por muestra con ADAA de función variable; antes saltaba cada 64 muestras y
-  producía clicks.
+  se sigue muestra a muestra con ADAA de función variable. La decisión se toma por muestra
+  (si el valor difiere del del trozo), no por trozo: antes, una rampa que terminaba dentro de
+  un trozo partido por el host dejaba un G1 inconsistente (click de 0.3 y dependencia de la
+  partición, hallazgo del revisor).
+- **Compensación de la caída de agudos del ADAA:** para contenido lineal ADAA1 es un promedio
+  de 2 muestras (|H| = cos(ω/2): −4 dB a 20 kHz a 2×). Un FIR simétrico de 4 coeficientes
+  [a, b, b, a] (b = 0.5 − a, a calculado en `prepare` para la respuesta más plana hasta
+  min(20 kHz, 0.45 fs)) lo compensa con fase lineal. Así el retardo total del motor es
+  exactamente 2 muestras sobremuestreadas, y el camino seco interno de WAVE es un retardo
+  puro de 2. Respuesta medida a −60 dBFS: ±0.1 dB a 4× y ±0.35 dB a 2× hasta 18 kHz (antes
+  −0.6 / −1.6 dB).
 - **Aliasing medido a 4×** (peor caso con fundamentales primas de 1, 3, 7 y 10 kHz a
   −6 dBFS):
 
@@ -230,10 +257,25 @@ escenas (F6).
   400 ms, enlazado en estéreo, ±6 dB, con 50 ms de suavizado. La tabla sola fallaba en
   material real (Round +2.2 dB, Warm −3.7 dB); con el ajuste queda dentro de ±1.5 dB en
   4 curvas × 5 drives × 4 fuentes.
+  - La medición mide lo que se oye: las dos señales pasan por un pasa-altos de 20 Hz (solo en
+    la medición), así que las colas infrasónicas de DC no cuentan.
+  - Cada muestra cuenta como máximo +12 dBFS, y la medición se pausa 10 ms después de
+    cualquier muestra de entrada por encima de eso (con el ringing del sobremuestreo). Sin
+    esto, una sola muestra basura llevaba el ajuste a su tope (+2.6 dB durante 0.5 s); ahora
+    son +0.4 dB y bajando.
 - **Mezcla interna de WAVE** al ritmo sobremuestreado. Con Mix 0 % el motor se detiene y el
   bypass del `ModuleSlot` interno da un null exacto alineado con la latencia.
-- **Cambio de factor 2× / 4×:** el motor nuevo se calienta (latencia + 64 muestras,
-  contadas por muestra) y luego hace un crossfade de 30 ms. La latencia no cambia.
+- **Cambio de factor 2× / 4×:** el motor nuevo copia el estado del ajuste adaptativo, se
+  calienta 200 ms (más la latencia, contadas por muestra) para que su bloqueador de DC se
+  asiente, y luego hace un crossfade de 30 ms. La latencia no cambia. Antes, con 64 muestras
+  de calentamiento, quedaba un golpe de DC (−25 dBFS) y una caída de 1.6 dB (hallazgo del
+  revisor). Ahora, con Warm a +24 dB y Symmetry +1, el DC es < 2·10⁻³ y el nivel ±0.25 dB.
+- **Cambios de curva:** se encolan y empiezan en el siguiente límite absoluto de trozo, uno
+  a la vez: un segundo cambio durante los 30 ms del fade espera a que termine, en vez de
+  cortar la curva más antigua. La curva nueva arranca con su propio auto-gain.
+- **Mix 0 %:** el slot interno se apaga en cuanto llega el valor 0 (decidido por el objetivo,
+  no al asentarse el suavizado). Su fade de 30 ms cubre la rampa de 20 ms del mix, así que
+  el resultado no depende de la partición.
 
 ## D-025 — Limitador de salida · F2 · aceptada
 - Techo de −0.3 dBFS en pico de muestra, sin lookahead (no añade latencia).
@@ -241,6 +283,11 @@ escenas (F6).
 - Rodilla suave de −1 dBFS al techo: |salida| ≤ techo siempre.
 - Por debajo de la rodilla es bit-exacto. Activado por defecto y apagable, con un fade de
   30 ms.
+- El pico actual siempre cuenta entero (el techo se cumple con cualquier entrada); solo la
+  parte retenida de la envolvente se limita a +24 dBFS, así que tras una muestra basura el
+  limitador se recupera como tras un pico de +24 dBFS (≈ 0.25 s).
+- Va antes de OUTPUT: con OUTPUT por encima de 0 dB la salida puede pasar de −0.3 dBFS. Es
+  intencional (OUTPUT es el control final del usuario) y queda en la guía.
 - No limita el pico entre muestras (true peak): queda anotado para la F9.
 
 ## D-026 — Invariancia ante la partición de bloques y tiempo musical por slot · F2 · aceptada
@@ -252,10 +299,29 @@ escenas (F6).
 - Cada slot de la cadena recibe el transporte desplazado hacia atrás por la latencia de los
   slots anteriores (`atOffset(−upstream)`). Así un efecto sincronizado al tempo después de
   WAVE cae en el beat exacto cuando el host compensa la latencia.
+  - Con desplazamiento negativo se conserva `jumped`: el audio retrasado también ve el
+    salto o el loop.
+  - La línea de compás se busca en la cuadrícula actual, hacia atrás o hacia adelante, lo
+    que también funciona tras un cambio de compás.
+  - **Limitación conocida, para la F3:** durante las primeras 60 muestras tras un salto o
+    un loop, la posición se extrapola desde antes del salto, y el MIDI no se desplaza. Ningún
+    módulo de la F2 lee el transporte. TIDE, ECHO e ISLAND (F3–F5) deben resolverlo, por
+    ejemplo guardando el transporte del bloque anterior en `SignalChain`.
+- Decisiones por muestra o en límites absolutos también en: rampas de Symmetry, cambios de
+  curva, TONE al volver al bypass (solo en el límite del intervalo; si una ganancia empieza a
+  moverse a mitad de intervalo, arranca ahí con coeficientes planos), WIDTH identidad y
+  limitador apagado. El test "Parameter changes at odd positions" lo cubre con cambios en
+  posiciones impares y particiones aleatorias, de 1 y de 61 muestras.
 - **Comparación con la Fase 1** (`SunwaveBench --dump-dir --shift-automation`, contra
-  222286d):
-  - 10 de 14 escenarios son idénticos byte a byte.
-  - 3 difieren solo a nivel de ulp (≤ −134 dB), por el nuevo fade de `ModuleSlot`.
-  - 1 difiere solo en denormales (1e-40).
+  222286d, módulos y limitador apagados, salida compensada por latencia):
+  - 9 de 14 escenarios son idénticos byte a byte.
+  - 3 difieren solo a nivel de ulp (≤ −133.6 dB), por el nuevo fade de `ModuleSlot`.
+  - 2 de los que inyectan valores especiales difieren solo en las muestras FLT_MAX (y sus
+    ecos), que ahora se recortan a ±1000 (+60 dBFS). En las demás muestras son idénticos, o
+    difieren solo en denormales (1e-40).
+  - `--shift-automation` mueve cada evento posterior a INPUT por la latencia que añade la
+    Fase 2 (la total menos la de los módulos de test, que ya existían en la Fase 1). Una
+    versión anterior la leía antes de `prepare` (valía 0) y sumaba también la de los módulos
+    de test: eso producía diferencias de −30 dB que no eran del plugin.
   - Sin el desplazamiento, los escenarios con automatización después de la etapa latente
     difieren por el corrimiento esperado de 60 muestras.

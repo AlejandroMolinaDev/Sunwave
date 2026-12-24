@@ -13,12 +13,44 @@ namespace
     constexpr double roundLpBaseHz = 5000.0;      // Round's post low-pass at 0 dB drive...
     constexpr double roundLpOctavesPer12dB = 1.0; // ...one octave lower per 12 dB of drive
     constexpr double toneOpenHz = 19999.0;        // at the top of the range the Tone filter is bypassed
-    constexpr double glassHoldSeconds = 0.020;
+    constexpr double glassHoldSeconds = 0.050;
+    constexpr double measureCapSq = 4.0 * 4.0;     // +12 dBFS
+    constexpr double measureHighPassHz = 20.0;
+    constexpr double glassEnvMax = 16.0;            // +24 dBFS    // longer than one period down to 20 Hz
     constexpr double glassReleaseSeconds = 0.100;
     constexpr double glassHoldRefresh = 0.995;
     constexpr double trimWindowSeconds = 0.400;    // RMS windows of the adaptive auto-gain trim
     constexpr double trimRampSeconds = 0.050;
     constexpr double trimMin = 0.5, trimMax = 2.0; // +-6 dB around the static table
+
+    /**
+     * ADAA1 is a two-tap average for linear content (|H| = cos(w/2): -4 dB at 20 kHz at 2x). A
+     * symmetric 4-tap FIR [a, b, b, a] (b = 0.5 - a) compensates it: with ADAA's half sample the
+     * total delay is exactly 2 oversampled samples (linear phase), so WAVE's dry path can be a
+     * plain 2-sample delay. `a` is chosen for the flattest response up to min(20 kHz, 0.45 fs).
+     */
+    double droopCompensationCoefficient (double baseRate, double osRate) noexcept
+    {
+        const double fMax = std::min (20000.0, 0.45 * baseRate);
+        double bestA = 0.0, bestDev = 1.0e9;
+        for (int k = 0; k <= 800; ++k)
+        {
+            const double a = -0.4 + 0.0005 * k, b = 0.5 - a;
+            double dev = 0.0;
+            for (int i = 1; i <= 100; ++i)
+            {
+                const double w = 2.0 * pi * fMax * i / 100.0 / osRate;
+                const double mag = std::cos (0.5 * w) * (2.0 * b * std::cos (0.5 * w) + 2.0 * a * std::cos (1.5 * w));
+                dev = std::max (dev, std::abs (std::log (std::max (mag, 1.0e-9))));
+            }
+            if (dev < bestDev)
+            {
+                bestDev = dev;
+                bestA = a;
+            }
+        }
+        return bestA;
+    }
 
     int adaaIndex (Curve c) noexcept { return c == Curve::warm ? 0 : (c == Curve::round ? 1 : 2); }
 
@@ -44,10 +76,16 @@ void WaveEngine::prepare (double baseSampleRate, int maxBlock, int numChannels, 
 
     channels.assign (static_cast<size_t> (numCh), Channel {});
     for (auto& ch : channels)
+    {
         ch.dc.prepare (osRate, 5.0);
+        ch.measureIn.prepare (osRate, measureHighPassHz);
+        ch.measureWet.prepare (osRate, measureHighPassHz);
+    }
 
     glassLpCoeffs = dsp::SvfCoeffs::lowPass (osRate / 12.0, osRate, 0.7071);
     glassHoldSamples = static_cast<int> (glassHoldSeconds * osRate);
+    compA = droopCompensationCoefficient (baseRate, osRate);
+    compB = 0.5 - compA;
     glassReleaseCoeff = std::exp (-1.0 / (glassReleaseSeconds * osRate));
 
     for (auto* s : { &driveSmoother, &mixSmoother, &morphSmoother, &symmetrySmoother, &agCurrentSmoother,
@@ -56,6 +94,7 @@ void WaveEngine::prepare (double baseSampleRate, int maxBlock, int numChannels, 
     curveFade.prepare (osRate, curveFadeSeconds);
     trimSmoother.prepare (osRate, trimRampSeconds);
     envCoeff = std::exp (-1.0 / (trimWindowSeconds * osRate));
+    measureFreezeSamples = static_cast<int> (0.010 * osRate);
 
     setTargetLatency (static_cast<int> (std::ceil (filterLatencySamples - 1.0e-9)));
     snapToSettings (target);
@@ -64,7 +103,10 @@ void WaveEngine::prepare (double baseSampleRate, int maxBlock, int numChannels, 
 
 void WaveEngine::setTargetLatency (int targetLatency)
 {
-    const double padOs = (static_cast<double> (targetLatency) - filterLatencySamples) * static_cast<double> (1 << factorLog2);
+    // Total = up/down filters + the engine's internal delay (2 oversampled samples: ADAA's half
+    // sample + the droop compensation's 1.5, or the dry path's plain 2) + padding.
+    const double padOs = (static_cast<double> (targetLatency) - filterLatencySamples) * static_cast<double> (1 << factorLog2)
+                         - static_cast<double> (internalDelayOs);
     const int pad = static_cast<int> (std::lround (padOs));
     assert (pad >= 0 && std::abs (padOs - pad) < 1.0e-6);   // must land on a whole oversampled sample
     padding.prepare (numCh, std::max (0, pad));
@@ -78,19 +120,48 @@ void WaveEngine::reset() noexcept
     padding.reset();
     for (auto& ch : channels)
     {
-        const auto dc = ch.dc;   // keep the prepared coefficient
+        // Keep the prepared coefficients, clear every state.
+        const auto dc = ch.dc, measureIn = ch.measureIn, measureWet = ch.measureWet;
         ch = Channel {};
         ch.dc = dc;
+        ch.measureIn = measureIn;
+        ch.measureWet = measureWet;
         ch.dc.reset();
+        ch.measureIn.reset();
+        ch.measureWet.reset();
     }
     curveActive.fill (false);
     roundActive = false;
     chunkPhase = 0;
     envIn = envWet = 0.0;
+    measureFreeze = 0;
     trimSmoother.snapTo (1.0f);
     neededCurves.fill (false);
     neededCurves[static_cast<size_t> (currentCurve)] = true;
+    symAtChunk = symmetrySmoother.getCurrent();
     updateChunkCoefficients();
+}
+
+void WaveEngine::refreshNeeded() noexcept
+{
+    morphing = morphSmoother.isSmoothing() || morphSmoother.getCurrent() > 0.0f || target.morph > 0.0;
+    std::array<bool, numCurves> needed {};
+    needed[static_cast<size_t> (currentCurve)] = true;
+    if (fadingCurve)
+        needed[static_cast<size_t> (previousCurve)] = true;
+    if (morphing)
+        needed[static_cast<size_t> (Curve::round)] = true;
+
+    for (int c = 0; c < numCurves; ++c)
+    {
+        if (needed[static_cast<size_t> (c)] && ! curveActive[static_cast<size_t> (c)])
+        {
+            chunkCurves[static_cast<size_t> (c)].set (static_cast<Curve> (c), symmetrySmoother.getCurrent());
+            primeCurve (static_cast<Curve> (c), chunkCurves[static_cast<size_t> (c)]);
+        }
+        curveActive[static_cast<size_t> (c)] = needed[static_cast<size_t> (c)];
+    }
+    neededCurves = needed;
 }
 
 void WaveEngine::updateTargets (bool snap) noexcept
@@ -120,21 +191,37 @@ void WaveEngine::updateTargets (bool snap) noexcept
 
 void WaveEngine::setSettings (const WaveSettings& s) noexcept
 {
-    if (s.curve != currentCurve)
-    {
-        previousCurve = currentCurve;
-        currentCurve = s.curve;
-        curveFade.snapTo (0.0f);
-        curveFade.setTarget (1.0f);
-        fadingCurve = true;
-        agPreviousSmoother.snapTo (agCurrentSmoother.getCurrent());   // the old curve keeps its gain
-    }
+    // A curve change is queued and started at the next absolute chunk boundary (one at a time:
+    // a change during a fade waits for it to finish instead of cutting the oldest curve).
+    requestedCurve = s.curve;
     target = s;
     updateTargets (false);
 }
 
+void WaveEngine::startCurveFade() noexcept
+{
+    previousCurve = currentCurve;
+    currentCurve = requestedCurve;
+    curveFade.snapTo (0.0f);
+    curveFade.setTarget (1.0f);
+    fadingCurve = true;
+    auto ag = [this] (Curve c) { return target.autoGain ? autogain::lookup (c, target.driveDb, target.symmetry) : 1.0; };
+    agPreviousSmoother.snapTo (agCurrentSmoother.getCurrent());        // the old curve keeps its gain...
+    agPreviousSmoother.setTarget (static_cast<float> (ag (previousCurve)));
+    agCurrentSmoother.snapTo (static_cast<float> (ag (currentCurve)));  // ...the new one starts with its own
+}
+
+void WaveEngine::copyAdaptiveStateFrom (const WaveEngine& other) noexcept
+{
+    envIn = other.envIn;
+    envWet = other.envWet;
+    trimSmoother.snapTo (other.trimSmoother.getCurrent());
+    trimSmoother.setTarget (other.trimSmoother.getTarget());
+}
+
 void WaveEngine::snapToSettings (const WaveSettings& s) noexcept
 {
+    requestedCurve = s.curve;
     currentCurve = previousCurve = s.curve;
     fadingCurve = false;
     curveFade.snapTo (1.0f);
@@ -177,7 +264,7 @@ double WaveEngine::curveSample (Channel& ch, Curve c, const BiasedCurve& bc, dou
             // A peak within 0.5 % of the held one refreshes the hold: a steady tone (whose
             // sampled peaks differ by rounding) keeps a constant envelope, so its harmonics
             // stay exact instead of being modulated by a release/re-catch sawtooth.
-            ch.glassEnv = std::max (ch.glassEnv, a);
+            ch.glassEnv = std::min (std::max (ch.glassEnv, a), glassEnvMax);   // garbage can't stall it
             ch.glassHold = glassHoldSamples;
         }
         else if (ch.glassHold > 0)
@@ -203,9 +290,17 @@ double WaveEngine::curveSample (Channel& ch, Curve c, const BiasedCurve& bc, dou
 
 void WaveEngine::updateChunkCoefficients() noexcept
 {
+    // Curve fades start and end at absolute chunk boundaries (partition-independent).
+    if (fadingCurve && ! curveFade.isSmoothing())
+        fadingCurve = false;
+    if (! fadingCurve && requestedCurve != currentCurve)
+        startCurveFade();
+    refreshNeeded();
+
     // Symmetry, Glass weights, Round low-pass and Tone low-pass follow their smoothed values
     // once per chunk of `chunk` oversampled samples (at absolute positions).
-    const double sym = symmetrySmoother.getCurrent();
+    symAtChunk = symmetrySmoother.getCurrent();
+    const double sym = symAtChunk;
     for (int c = 0; c < numCurves; ++c)
     {
         if (! neededCurves[static_cast<size_t> (c)])
@@ -252,33 +347,16 @@ void WaveEngine::process (const AudioView& io) noexcept
     const int nOs = static_cast<int> (osBlock.getNumSamples());
     const int chans = static_cast<int> (osBlock.getNumChannels());
 
-    // Which curves run in this block (a curve that starts running is primed first).
-    const bool morphing = morphSmoother.isSmoothing() || morphSmoother.getCurrent() > 0.0f || target.morph > 0.0;
-    std::array<bool, numCurves> needed {};
-    needed[static_cast<size_t> (currentCurve)] = true;
-    if (fadingCurve)
-        needed[static_cast<size_t> (previousCurve)] = true;
-    if (morphing)
-        needed[static_cast<size_t> (Curve::round)] = true;
-
-    neededCurves = needed;
-    for (int c = 0; c < numCurves; ++c)
-    {
-        if (needed[static_cast<size_t> (c)] && ! curveActive[static_cast<size_t> (c)])
-        {
-            chunkCurves[static_cast<size_t> (c)].set (static_cast<Curve> (c), symmetrySmoother.getCurrent());
-            primeCurve (static_cast<Curve> (c), chunkCurves[static_cast<size_t> (c)]);
-        }
-        curveActive[static_cast<size_t> (c)] = needed[static_cast<size_t> (c)];
-    }
+    // Curves that start running in this block are primed first (a Morph change arrives here).
+    refreshNeeded();
 
     float drive[chunk], mixv[chunk], morph[chunk], agCur[chunk], agPrev[chunk], agRound[chunk];
-    float gAmount[chunk], fade[chunk], toneBlend[chunk], trim[chunk];
+    float gAmount[chunk], fade[chunk], toneBlend[chunk], trim[chunk], sym[chunk];
+    bool symVar[chunk], over[chunk];
     double sqIn[chunk], sqWet[chunk];
 
     // Chunks are aligned to absolute (oversampled) sample positions, not to the block start,
-    // so per-chunk coefficient updates happen at the same samples whatever the host's block
-    // partition: the output stays bit-identical for any block sizes.
+    // so per-chunk updates happen at the same samples whatever the host's block partition.
     int len = 0;
     for (int start = 0; start < nOs; start += len)
     {
@@ -287,6 +365,7 @@ void WaveEngine::process (const AudioView& io) noexcept
             updateChunkCoefficients();
         chunkPhase = (chunkPhase + len) % chunk;
 
+        bool anySymVar = false;
         for (int i = 0; i < len; ++i)
         {
             drive[i] = driveSmoother.next();
@@ -299,21 +378,21 @@ void WaveEngine::process (const AudioView& io) noexcept
             fade[i] = curveFade.next();
             toneBlend[i] = toneBlendSmoother.next();
             trim[i] = trimSmoother.next();
-            sqIn[i] = sqWet[i] = 0.0;
-        }
-
-        // Symmetry: constant over the chunk when settled; while it ramps the bias follows it
-        // per sample (time-varying ADAA), so the curve shape glides instead of stepping.
-        const bool symVarying = symmetrySmoother.isSmoothing();
-        float sym[chunk];
-        for (int i = 0; i < len; ++i)
             sym[i] = symmetrySmoother.next();
-        BiasedCurve varCurves[numCurves][chunk];
-        if (symVarying)
+            // Symmetry: where it differs from the chunk's value (a ramp, wherever it starts or
+            // ends) the bias follows it per sample with time-varying ADAA; elsewhere the chunk's
+            // precomputed curve is used. Decided per sample: no partition dependence, no steps.
+            symVar[i] = ! exactlyEqual (sym[i], symAtChunk);
+            anySymVar = anySymVar || symVar[i];
+            sqIn[i] = sqWet[i] = 0.0;
+            over[i] = false;
+        }
+        if (anySymVar)
             for (int c = 0; c < numCurves; ++c)
-                if (needed[static_cast<size_t> (c)])
+                if (neededCurves[static_cast<size_t> (c)])
                     for (int i = 0; i < len; ++i)
-                        varCurves[c][i].set (static_cast<Curve> (c), sym[i]);
+                        if (symVar[i])
+                            varCurves[static_cast<size_t> (c)][static_cast<size_t> (i)].set (static_cast<Curve> (c), sym[i]);
         toneSmoother.skip (len);
 
         for (int c = 0; c < chans; ++c)
@@ -324,20 +403,22 @@ void WaveEngine::process (const AudioView& io) noexcept
             {
                 const double xi = x[i];
                 const double u = drive[i] * xi;
-                const auto glassW = symVarying ? glassWeightsFor (sym[i]) : chunkGlassWeights;
+                const bool varying = symVar[i];
+                const auto glassW = varying ? glassWeightsFor (sym[i]) : chunkGlassWeights;
                 auto curveFor = [&] (Curve cv) -> const BiasedCurve&
                 {
-                    return symVarying ? varCurves[static_cast<int> (cv)][i] : chunkCurves[static_cast<size_t> (cv)];
+                    return varying ? varCurves[static_cast<size_t> (cv)][static_cast<size_t> (i)]
+                                   : chunkCurves[static_cast<size_t> (cv)];
                 };
 
                 double roundVal = 0.0;
-                if (needed[static_cast<size_t> (Curve::round)])
-                    roundVal = curveSample (ch, Curve::round, curveFor (Curve::round), u, xi, gAmount[i], glassW, symVarying);
+                if (neededCurves[static_cast<size_t> (Curve::round)])
+                    roundVal = curveSample (ch, Curve::round, curveFor (Curve::round), u, xi, gAmount[i], glassW, varying);
 
                 auto curveOut = [&] (Curve cv) -> double
                 {
                     return cv == Curve::round ? roundVal
-                                              : curveSample (ch, cv, curveFor (cv), u, xi, gAmount[i], glassW, symVarying);
+                                              : curveSample (ch, cv, curveFor (cv), u, xi, gAmount[i], glassW, varying);
                 };
 
                 double wet = agCur[i] * curveOut (currentCurve);
@@ -349,11 +430,26 @@ void WaveEngine::process (const AudioView& io) noexcept
                 if (morphing && currentCurve != Curve::round)
                     wet += morph[i] * (agRound[i] * roundVal - wet);
 
+                // ADAA droop compensation (linear phase, delay 1.5): wet total delay = 2 samples.
+                const double comp = compA * (wet + ch.w3) + compB * (ch.w1 + ch.w2);
+                ch.w3 = ch.w2;
+                ch.w2 = ch.w1;
+                ch.w1 = wet;
+                wet = comp;
+
                 // DC is removed before the trim measures the wet signal: the even Chebyshev terms
                 // (and asymmetric curves) create DC that the blocker would remove afterwards anyway.
                 wet = ch.dc.process (wet);
-                sqIn[i] += xi * xi;     // linked envelopes (summed over channels)
-                sqWet[i] += wet * wet;
+                // Linked envelopes (summed over channels) of what is heard: both signals go through
+                // a 20 Hz high-pass (measurement only), so infrasonic offsets (even-order DC tails)
+                // do not count. Values are capped at +12 dBFS, and the measurement pauses for 10 ms
+                // after any input sample above that (with the oversampler's ringing and the
+                // high-pass tail around it): an isolated peak or a garbage sample cannot hijack
+                // the 400 ms trim measurement.
+                const double mIn = ch.measureIn.process (xi), mWet = ch.measureWet.process (wet);
+                sqIn[i] += std::min (mIn * mIn, measureCapSq);
+                sqWet[i] += std::min (mWet * mWet, measureCapSq);
+                over[i] = over[i] || (xi * xi > measureCapSq);
                 wet *= trim[i];
 
                 // The Tone filter runs exactly while its blend is above 0, and starts from a clean
@@ -368,7 +464,12 @@ void WaveEngine::process (const AudioView& io) noexcept
                     ch.toneLp.reset();
                 }
 
-                x[i] = static_cast<float> (xi + mixv[i] * (wet - xi));
+                // WAVE's own dry path: a plain 2-sample delay, aligned with the wet path.
+                const double dry = ch.x2;
+                ch.x2 = ch.x1;
+                ch.x1 = xi;
+
+                x[i] = static_cast<float> (dry + mixv[i] * (wet - dry));
                 ch.lastU = u;
             }
         }
@@ -376,14 +477,13 @@ void WaveEngine::process (const AudioView& io) noexcept
         if (target.autoGain)
             for (int i = 0; i < len; ++i)
             {
+                measureFreeze = over[i] ? measureFreezeSamples : std::max (0, measureFreeze - 1);
+                if (measureFreeze > 0)
+                    continue;
                 envIn = envCoeff * envIn + (1.0 - envCoeff) * sqIn[i];
                 envWet = envCoeff * envWet + (1.0 - envCoeff) * sqWet[i];
             }
-
     }
-
-    if (fadingCurve && ! curveFade.isSmoothing())
-        fadingCurve = false;
 
     for (int c = 0; c < chans; ++c)
         padding.process (c, osBlock.getChannelPointer (static_cast<size_t> (c)), osBlock.getChannelPointer (static_cast<size_t> (c)), nOs);

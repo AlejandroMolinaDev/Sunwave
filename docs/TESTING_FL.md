@@ -88,7 +88,8 @@ Descarga los artefactos del último run verde (igual que en la Fase 1) y tambié
       clicks al cambiar, y el volumen se mantiene más o menos igual (AUTO-GAIN activo).
 - [ ] **DRIVE** de 0 a 24 dB: la saturación crece de forma suave. Con AUTO-GAIN apagado, el
       volumen sube con el drive.
-- [ ] **Glass** con DRIVE alto añade brillo "de campana" sin subir mucho los picos.
+- [ ] **Glass** con DRIVE alto añade brillo "de campana" sin subir mucho los picos, y al
+      soltar una nota no deja un "golpe" grave después.
 - [ ] **SYMMETRY**, **TONE** (de 20 kHz hacia 1 kHz), **MORPH** y **MIX**: todos sin clicks
       al moverlos con el audio sonando. MIX al 0 % = sonido original.
 - [ ] El **visor** muestra la curva (izquierda) y un ciclo de tu señal IN/OUT (derecha),
@@ -101,8 +102,9 @@ Descarga los artefactos del último run verde (igual que en la Fase 1) y tambié
 - [ ] **WIDTH** encendido: a 0 % el sonido es mono, a 200 % es muy ancho. Con MONO BASS los
       graves siguen en el centro. El indicador de correlación se mueve (cerca de +1 es
       seguro en mono).
-- [ ] **LIMITER**: con mucho drive o width y un synth fuerte, el medidor OUT nunca marca
-      clip. Al apagarlo puede marcar clip.
+- [ ] **LIMITER**: con mucho drive o width y un synth fuerte (OUTPUT en 0 dB), el medidor
+      OUT nunca marca clip. Al apagarlo puede marcar clip. (OUTPUT va después del limitador:
+      si lo subes por encima de 0 dB, puede volver a marcar clip.)
 
 ### 3. Latencia y sincronía
 - [ ] FL compensa la latencia: en **Mixer → (rueda del slot) → latencia** o en el panel HOST

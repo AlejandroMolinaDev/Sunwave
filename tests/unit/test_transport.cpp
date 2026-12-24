@@ -252,3 +252,22 @@ TEST_CASE ("Stopped transport still reports the host cursor for the UI", "[trans
     CHECK (s.hostPpq == 21.5);
     CHECK_FALSE (s.hostSync);
 }
+
+TEST_CASE ("atOffset() with a negative offset (delayed audio) keeps jumps and the bar grid", "[transport][blocks]")
+{
+    TransportTracker t;
+    t.prepare (sr);
+    const auto& s = t.update (playingAt (4.0 + 10 * ppqPerSample), 512);   // just after a bar line
+    REQUIRE (s.jumped);                                                  // first block = start
+    const auto delayed = s.atOffset (-60);
+    CHECK (delayed.jumped);                                              // the delayed audio still sees it
+    CHECK_THAT (delayed.ppqAt (0), WithinAbs (4.0 - 50 * ppqPerSample, 1.0e-12));
+    CHECK_THAT (delayed.barStartPpq, WithinAbs (0.0, 1.0e-12));          // previous bar on the same grid
+
+    // 3/4 bars starting at 4: stepping back over the bar line uses that grid (4 - 3 = 1).
+    TransportState r = s;
+    r.timeSigNumerator = 3;
+    r.barStartPpq = 4.0;
+    CHECK_THAT (r.atOffset (-60).barStartPpq, WithinAbs (1.0, 1.0e-12));
+    CHECK_FALSE (s.atOffset (60).jumped);                                // later sub-blocks never jump
+}

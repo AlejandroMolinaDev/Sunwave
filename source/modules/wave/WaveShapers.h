@@ -164,11 +164,17 @@ struct Adaa1
 // ---------------------------------------------------------------------------
 /**
  * Bell-like harmonic weights for T2..T6 (amplitude relative to the fundamental, at amount 1).
- * The signs only set each harmonic's phase: with all weights positive every T_k is +1 at the
- * waveform peak, the harmonics add up there and the crest factor jumps (+4.9 dB at amount 0.48).
- * This sign pattern (found by search) keeps the same magnitudes with +0.6 dB (+3.1 dB at amount 1).
+ * The signs only set each harmonic's phase, and they matter twice:
+ *  - Crest factor: with all weights positive every T_k is +1 at the waveform peak and the
+ *    harmonics add up there (+4.9 dB at amount 0.48).
+ *  - DC: the even terms have a constant part, T2(0) = -1, T4(0) = +1, T6(0) = -1. A full-scale
+ *    (envelope-normalised) sine has no DC, but while the signal is below the held envelope (note
+ *    decays and ends) the output carries an offset of up to |w2 - w4 + w6| * amount * envelope
+ *    that the DC blocker turns into a slow thump.
+ * This pattern (found by exhaustive search, D-024) cuts that offset from 1.15 to 0.15 (worst case
+ * during decays 0.44) at the cost of a little crest: +1.3 dB at amount 0.5, +3.9 dB at amount 1.
  */
-inline constexpr std::array<double, 5> glassWeights { 0.50, -0.30, -0.40, -0.15, 0.25 };
+inline constexpr std::array<double, 5> glassWeights { 0.50, -0.30, 0.40, -0.15, -0.25 };
 
 /** Harmonic amount from the Drive control: 0 dB -> 0.12, +12 dB -> 0.48, capped at 1. */
 inline double glassAmount (double driveDb) noexcept

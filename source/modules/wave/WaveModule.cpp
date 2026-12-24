@@ -30,6 +30,7 @@ public:
             scratchPtrs[static_cast<size_t> (c)] = scratch.data() + c * maxBlock;
 
         xfade.prepare (spec.sampleRate, ModuleSlot::fadeSeconds);
+        warmUpSamples = static_cast<int> (0.2 * spec.sampleRate);
         active = requested.load();
         pending = -1;
     }
@@ -50,7 +51,9 @@ public:
             pending = want;
             engines[pending].reset();
             engines[pending].snapToSettings (settings);
-            warmLeft = latency + 64;   // let the pending engine's filters fill before fading
+            engines[pending].copyAdaptiveStateFrom (engines[active]);   // same auto-gain trim: no level dip
+            // Let the pending engine's filters fill and its DC blocker (5 Hz) settle before fading.
+            warmLeft = latency + warmUpSamples;
             xfade.snapTo (0.0f);
         }
 
@@ -111,16 +114,12 @@ public:
 
     void request (int factorLog2) noexcept { requested.store (std::clamp (factorLog2, 1, 2) - 1, std::memory_order_relaxed); }
 
-    [[nodiscard]] bool mixIsZero() const noexcept
-    {
-        return engines[active].mixIsZero() && (pending < 0 || engines[pending].mixIsZero());
-    }
 
 private:
     WaveEngine engines[2];
     WaveSettings settings;
     std::atomic<int> requested { 1 };   // index: 0 = 2x, 1 = 4x (default 4x)
-    int active = 1, pending = -1, warmLeft = 0, latency = 0, maxBlock = 0, numCh = 2;
+    int active = 1, pending = -1, warmLeft = 0, latency = 0, maxBlock = 0, numCh = 2, warmUpSamples = 9600;
     LinearSmoother xfade;
     std::vector<float> scratch;
     std::vector<float*> scratchPtrs;
@@ -176,8 +175,10 @@ void WaveModule::process (const AudioView& io, const ProcessContext& ctx) noexce
     if (io.numChannels > 0)
         tap.push (io.channel (0), io.numSamples, scopeCooldown);
 
-    // Mix exactly 0 (and settled): the engine stops and the slot's delay-only bypass takes over.
-    engineSlot.setEnabled (settings.mix > 0.0 || ! engine->mixIsZero());
+    // Mix 0 %: the engine slot fades out (30 ms, while WAVE's own mix ramps to 0 in 20 ms) to its
+    // bit-exact delay-only bypass. Decided from the target, at the sample the change arrives:
+    // independent of the block partition.
+    engineSlot.setEnabled (settings.mix > 0.0);
     engineSlot.process (io, ctx);
 }
 

@@ -53,7 +53,11 @@ public:
     /** In place, base rate, numSamples <= maxBlock. */
     void process (const AudioView& io) noexcept;
 
-    [[nodiscard]] bool mixIsZero() const noexcept { return ! mixSmoother.isSmoothing() && mixSmoother.getCurrent() <= 0.0f; }
+    /** Copies the adaptive auto-gain state (used when switching factor, avoids a level dip). */
+    void copyAdaptiveStateFrom (const WaveEngine& other) noexcept;
+
+    /** Linear-phase delay inside the engine, oversampled samples (ADAA half + compensation 1.5). */
+    static constexpr int internalDelayOs = 2;
     [[nodiscard]] int factor() const noexcept { return 1 << factorLog2; }
 
     static constexpr double rampSeconds = 0.020;
@@ -66,14 +70,19 @@ private:
         std::array<Adaa1, 3> adaa {};   // warm, round, fold
         dsp::SvfState roundLp, glassLp, toneLp;
         dsp::DcBlocker dc;
+        dsp::DcBlocker measureIn, measureWet;   // 20 Hz high-pass of the auto-gain measurement
         double glassEnv = 0.0;
         int glassHold = 0;
         double glassPrev = 0.0;         // 2-tap average of the Glass output (matches ADAA's delay)
         double lastU = 0.0;
+        double w1 = 0.0, w2 = 0.0, w3 = 0.0;   // droop compensation history (wet)
+        double x1 = 0.0, x2 = 0.0;             // WAVE's dry path (2-sample delay)
     };
 
     void updateTargets (bool snap) noexcept;
     void updateChunkCoefficients() noexcept;
+    void refreshNeeded() noexcept;
+    void startCurveFade() noexcept;
     double curveSample (Channel& ch, Curve c, const BiasedCurve& bc, double u, double x, double glassAmountNow,
                         const std::array<double, 5>& glassW, bool varying) noexcept;
     void primeCurve (Curve c, const BiasedCurve& bc) noexcept;
@@ -85,7 +94,11 @@ private:
     int factorLog2 = 1, maxBlockSize = 0, numCh = 2;
 
     WaveSettings target;
-    Curve currentCurve = Curve::warm, previousCurve = Curve::warm;
+    Curve currentCurve = Curve::warm, previousCurve = Curve::warm, requestedCurve = Curve::warm;
+    bool morphing = false;
+    float symAtChunk = 0.0f;
+    double compA = 0.0, compB = 0.5;
+    std::array<std::array<BiasedCurve, chunk>, numCurves> varCurves {};   // per-sample curves while Symmetry ramps
     LinearSmoother curveFade;            // 0 -> 1 while switching from previousCurve to currentCurve
     bool fadingCurve = false;
     bool roundActive = false;
@@ -102,6 +115,7 @@ private:
     // Adaptive auto-gain trim on top of the static table (D-024): linked RMS envelopes of the
     // input and of the wet signal (before Tone), compared at chunk boundaries.
     double envIn = 0.0, envWet = 0.0, envCoeff = 0.9999;
+    int measureFreeze = 0, measureFreezeSamples = 1920;   // auto-gain measurement pause after an over-cap sample
     LinearSmoother trimSmoother;
 
     int chunkPhase = 0;                                   // position inside the current absolute chunk

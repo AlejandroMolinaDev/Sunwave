@@ -15,7 +15,7 @@ namespace sunwave::ui
 
 /**
  * WAVE visor. Left: the static transfer curve. Right: one cycle of the real WAVE
- * input (peak-normalised) and what the curve does to it. Curves are blended with
+ * input (drawn peak-normalised, shaped at its real level) and what the curve does to it. Curves are blended with
  * Round by Morph, like the DSP. Paths are rebuilt (in preallocated storage) only
  * when a new frame arrives or a displayed parameter changes.
  */
@@ -139,6 +139,7 @@ private:
                 break;
             }
 
+        cyclePeak = peak;
         const float gain = 1.0f / peak;
         for (size_t k = 0; k < numPoints; ++k)
         {
@@ -179,10 +180,15 @@ private:
         }
         addLine (transferPath, ys, plotArea (curveBox), range);
 
+        // The cycle is drawn normalised to its peak, but shaped at its real level (the curves
+        // depend on it: -20 dBFS at 6 dB drive barely saturates). Glass is level-independent in
+        // the DSP (envelope-normalised), so it is shaped at the normalised level.
+        const auto curve = static_cast<wave::Curve> (juce::jlimit (0, wave::numCurves - 1, settings.curve));
+        const double level = curve == wave::Curve::glass ? 1.0 : static_cast<double> (cyclePeak);
         float outRange = 1.0f;
         for (size_t i = 0; i < numPoints; ++i)
         {
-            ys[i] = shape (cycle[i]);
+            ys[i] = static_cast<float> (shape (level * cycle[i]) / level);
             outRange = juce::jmax (outRange, std::abs (ys[i]));
         }
         // Input and output share one vertical scale, so their sizes compare honestly.
@@ -214,6 +220,7 @@ private:
 
     Settings settings;
     std::array<float, numPoints> cycle {};
+    float cyclePeak = 0.5f;   // real peak of the captured cycle (the drawing is normalised)
     juce::Path transferPath, inputPath, outputPath;
     juce::Rectangle<int> curveBox, waveBox;
 };

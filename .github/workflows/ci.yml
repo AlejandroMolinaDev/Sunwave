@@ -187,6 +187,7 @@ jobs:
         with:
           name: Sunwave-renders
           path: build/renders
+          retention-days: 14
 
       - name: Upload validator logs
         if: always()

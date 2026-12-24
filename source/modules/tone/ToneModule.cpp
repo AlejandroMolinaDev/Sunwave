@@ -19,6 +19,7 @@ void ToneModule::reset() noexcept
         c = Channel {};
     neutral = true;
     phase = 0;
+    updateCoeffs (0.0, 0.0);   // flat coefficients (identity) until the first update
 }
 
 void ToneModule::setGains (float sunlightDb, float airDb) noexcept
@@ -42,28 +43,48 @@ void ToneModule::updateCoeffs (double sunlightDb, double airDb) noexcept
 
 void ToneModule::process (const AudioView& io, const ProcessContext&) noexcept
 {
-    const bool settledFlat = ! sunlight.isSmoothing() && ! air.isSmoothing()
-                             && exactlyEqual (sunlight.getCurrent(), 0.0f) && exactlyEqual (air.getCurrent(), 0.0f);
-    if (settledFlat)
+    auto flat = [this]
     {
-        if (! neutral)
-            reset();   // next time the filters start from silence
-        return;
-    }
-    neutral = false;
+        return ! sunlight.isSmoothing() && ! air.isSmoothing()
+               && exactlyEqual (sunlight.getCurrent(), 0.0f) && exactlyEqual (air.getCurrent(), 0.0f);
+    };
 
-    // Coefficient updates at absolute sample positions (every coeffInterval samples), so the
-    // output does not depend on the host's block partition.
+    // Neutral (bit-exact bypass) is entered only at an absolute interval boundary and left as soon
+    // as a gain moves; the interval phase keeps running while bypassed. Every decision depends on
+    // absolute sample positions only, so the output does not depend on the host's block partition.
     const int chans = std::min (io.numChannels, 2);
     int len = 0;
     for (int start = 0; start < io.numSamples; start += len)
     {
         len = std::min (coeffInterval - phase, io.numSamples - start);
         if (phase == 0)
-            updateCoeffs (sunlight.getCurrent(), air.getCurrent());
+        {
+            if (flat())
+            {
+                if (! neutral)
+                {
+                    for (auto& c : ch)
+                        c = Channel {};
+                    updateCoeffs (0.0, 0.0);   // flat, in case a gain starts moving mid-interval
+                    neutral = true;
+                }
+            }
+            else
+            {
+                neutral = false;
+                updateCoeffs (sunlight.getCurrent(), air.getCurrent());
+            }
+        }
+        else if (neutral && ! flat())
+        {
+            neutral = false;   // a gain started moving mid-interval: run (coefficients were flat)
+        }
         phase = (phase + len) % coeffInterval;
         sunlight.skip (len);
         air.skip (len);
+        if (neutral)
+            continue;
+
         for (int c = 0; c < chans; ++c)
         {
             auto& st = ch[static_cast<size_t> (c)];

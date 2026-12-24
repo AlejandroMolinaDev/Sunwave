@@ -20,6 +20,7 @@ class SoftLimiter
 {
 public:
     static constexpr double kneeDb = -1.0, ceilingDb = -0.3, releaseSeconds = 0.080;
+    static constexpr double maxHeldEnvelope = 16.0;   // +24 dBFS
 
     void prepare (double sampleRate) noexcept
     {
@@ -57,9 +58,15 @@ public:
             double peak = 0.0;
             for (int c = 0; c < chans; ++c)
                 peak = std::max (peak, static_cast<double> (std::abs (io.channel (c)[i])));
-            env = std::max (peak, env * release);
-
             const float b = blend.next();
+            if (exactlyEqual (b, 0.0f))
+            {
+                env = 0.0;   // fully off: no state (decided per sample, partition-independent)
+                continue;
+            }
+            // The current peak always counts in full (the ceiling holds for any input); only
+            // the held part is bounded, so a garbage sample releases like a +24 dBFS peak.
+            env = std::max (peak, std::min (env * release, maxHeldEnvelope));
             const double g = kneeGainFor (env);
             if (g < 1.0)
             {

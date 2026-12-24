@@ -38,7 +38,7 @@ Los módulos nuevos arrancan apagados (D-023). Todos los valores continuos se su
 | `width_on` | Width On | on/off | — | off | |
 | `width_amount` | Width | 0 … 200 | % | 100 | M/S; 0 % = mono |
 | `width_monobass` | Mono Bass | on/off | — | on | Side filtrado con LR4 a 120 Hz (D-022) |
-| `limiter_on` | Limiter On | on/off | — | on | Techo de −0.3 dBFS, transparente por debajo de −1 dBFS |
+| `limiter_on` | Limiter On | on/off | — | on | Techo de −0.3 dBFS, transparente por debajo de −1 dBFS. Va antes de OUTPUT: con OUTPUT > 0 dB la salida puede superar el techo |
 
 **En el estado, no son parámetros:** `oversampling` (2 o 4, por defecto 4). La latencia es
 la misma con los dos factores (D-004).

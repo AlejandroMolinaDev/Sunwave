@@ -56,15 +56,21 @@ TransportState TransportState::atOffset (int offset) const noexcept
 {
     TransportState s = *this;
     s.sampleOffset += offset;
-    s.jumped = false;
+    // A later sub-block of the same host block never starts with a discontinuity. Delayed audio
+    // (negative offset, D-026) keeps the flag: the jump reaches it `-offset` samples later, which
+    // stateless (ppq-derived) modules do not need to know exactly.
+    s.jumped = offset < 0 ? jumped : false;
 
     const double p = s.ppqAt (0);
     const double bpb = beatsPerBar();
     if (p < barStartPpq || p >= barStartPpq + bpb)
     {
-        // Crossed one or more bar lines (or wrapped at the loop end).
-        const double k = std::floor ((p - barStartPpq) / bpb + 1.0e-9);
-        s.barStartPpq = p >= barStartPpq ? barStartPpq + k * bpb : std::floor (p / bpb + 1.0e-9) * bpb;
+        // Crossed one or more bar lines: step on the current bar grid (works backwards too, and
+        // across time-signature changes, unlike an absolute grid). A forward wrap at the loop end
+        // restarts the grid from 0.
+        const bool loopWrap = offset > 0 && p < barStartPpq;
+        s.barStartPpq = loopWrap ? std::floor (p / bpb + 1.0e-9) * bpb
+                                 : barStartPpq + std::floor ((p - barStartPpq) / bpb + 1.0e-9) * bpb;
     }
     return s;
 }

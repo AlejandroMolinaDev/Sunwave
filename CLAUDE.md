@@ -92,6 +92,11 @@ Tests link the plugin's shared-code static library (`Sunwave`); see `tests/CMake
   instead of per-sample ring buffers. Never trade bit-exactness for speed (D-020).
 - No static mutable state, no allocation/locks/logging in processBlock
   (`AllocGuard` test counts operator new + glibc malloc).
+- Partition invariance: every per-chunk/per-interval decision (coefficients, curve fades,
+  bypass entry) happens at absolute sample positions or per sample; test changes at odd
+  positions with random / 1 / 61-sample partitions (`[blocks]` tests).
+- Robustness: input clamped to +-1000 (+60 dBFS); held envelopes (Glass, limiter) and the
+  auto-gain measurement are bounded so one garbage sample recovers in < 0.5 s.
 
 ## Real-time rules (SPEC §6) — never break
 No alloc, locks, I/O, logs or exceptions in processBlock; `ScopedNoDenormals`; sanitized

@@ -65,7 +65,10 @@ TEST_CASE ("sanitizeSample: special values", "[optim][sanitize]")
     CHECK (std::bit_cast<std::uint32_t> (sanitizeSample (-inf)) == 0u);
     CHECK (std::bit_cast<std::uint32_t> (sanitizeSample (-0.0f)) == std::bit_cast<std::uint32_t> (-0.0f));   // sign kept
     CHECK (sanitizeSample (fmin) == fmin);
-    CHECK (sanitizeSample (-fmax) == -fmax);
+    CHECK (sanitizeSample (-fmax) == -sanitizeLimit);   // garbage-level values are clamped (+60 dBFS)
+    CHECK (sanitizeSample (3.0e38f) == sanitizeLimit);
+    CHECK (sanitizeSample (1000.5f) == sanitizeLimit);
+    CHECK (sanitizeSample (-999.75f) == -999.75f);      // anything up to +-1000 is untouched
     CHECK (sanitizeSample (0.5f) == 0.5f);
     // Denormals are flushed outside DAZ (the audio thread runs with DAZ, see Sanitize.h).
     CHECK (std::bit_cast<std::uint32_t> (sanitizeSample (std::numeric_limits<float>::denorm_min())) == 0u);

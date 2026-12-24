@@ -293,3 +293,115 @@ TEST_CASE ("Every module on: block-size invariance and parallel instances", "[ro
     for (const auto& r : results)
         CHECK (bitIdentical (r, ref));
 }
+
+TEST_CASE ("Parameter changes at odd positions: output does not depend on the block partition", "[robustness][blocks][phase2]")
+{
+    // Changes land at odd sample positions (not multiples of any chunk), so split chunks, ramps
+    // ending mid-chunk and settle-to-bypass decisions are all exercised.
+    struct Change { int at; const char* param; float value; };
+    const std::vector<Change> changes {
+        { 1001, id::waveSymmetry, -1.0f }, { 2963, id::waveSymmetry, 1.0f },   // ramps ending inside split chunks
+        { 7777, id::toneSunlight, 0.0f },  { 8000, id::toneAir, 0.0f },        // TONE settles to bypass
+        { 11113, id::widthAmount, 100.0f }, { 11114, id::widthMonoBass, 0.0f }, // WIDTH settles to identity
+        { 15013, id::waveCurve, 0.0f },     { 15601, id::waveCurve, 2.0f },     // second change during the fade
+        { 19997, id::waveMix, 0.0f },       { 26003, id::waveMix, 70.0f },      // WAVE Mix to 0 and back
+        { 30011, id::toneAir, 4.0f },       { 33331, id::limiterOn, 0.0f },     // TONE wakes up mid-interval
+        { 36007, id::widthAmount, 160.0f },
+    };
+    auto run = [&] (std::function<int()> sizes)
+    {
+        TestHost host (2, 2, sr, 512);
+        allOn (host);
+        host.prepare (sr, 512);
+        auto b = makeTestSignal (2, 44100, sr, 23);
+        int pos = 0;
+        for (const auto& c : changes)
+        {
+            host.processRange (b, pos, c.at - pos, sizes);
+            pos = c.at;
+            host.setParam (c.param, c.value);
+        }
+        host.processRange (b, pos, b.getNumSamples() - pos, sizes);
+        return b;
+    };
+    const auto ref = run ({});
+    std::mt19937 rng (29);
+    std::uniform_int_distribution<int> dist (1, 700);
+    CHECK (bitIdentical (ref, run ([&] { return dist (rng); })));
+    CHECK (bitIdentical (ref, run ([] { return 1; })));
+    CHECK (bitIdentical (ref, run ([] { return 61; })));
+}
+
+TEST_CASE ("Mono Bass: no phase rotation between mid and side above the crossover", "[width]")
+{
+    // A left-only signal must stay left-only at width 100 % with Mono Bass on (above the lows):
+    // mid goes through the LR4 allpass that matches the side's high-pass.
+    for (double f : { 1000.0, 3000.0, 8000.0 })
+    {
+        CAPTURE (f);
+        TestHost host;
+        host.setParam (id::limiterOn, 0.0f);
+        host.setParam (id::widthOn, 1.0f);
+        host.setParam (id::widthAmount, 100.0f);
+        host.setParam (id::widthMonoBass, 1.0f);
+        host.prepare (sr, 512);
+        const int lat = host.proc->getLatencySamples();
+        auto y = sine (2, total + lat, f, 0.1, sr);
+        y.clear (1, 0, y.getNumSamples());
+        host.process (y);
+        const double left = toneAmplitude (y.getReadPointer (0) + skip + lat, window, f, sr);
+        const double right = toneAmplitude (y.getReadPointer (1) + skip + lat, window, f, sr);
+        CHECK_THAT (toDb (left / 0.1), WithinAbs (0.0, 0.01));
+        CHECK (toDb (right / 0.1) < -60.0);
+    }
+}
+
+TEST_CASE ("A garbage sample (huge or infinite) does not silence the plugin", "[robustness][phase2]")
+{
+    // Sanitize clamps it to +60 dBFS; WAVE's filters, the Glass envelope, the auto-gain trim and
+    // the limiter's held envelope must all recover (no NaN latch, no seconds-long release).
+    for (int at : { 1000, 48000 })   // during the auto-gain warm-up and in steady state
+        for (float garbage : { 3.0e38f, std::numeric_limits<float>::infinity(), -1.0e30f })
+            for (float inputDb : { 0.0f, 6.0f })
+            {
+                CAPTURE (at, garbage, inputDb);
+                auto run = [&] (bool spike)
+                {
+                    TestHost host;
+                    allOn (host);
+                    host.setParam (id::inputGain, inputDb);
+                    host.prepare (sr, 512);
+                    auto y = sine (2, at + 48000, 330.0, 0.2, sr);
+                    if (spike)
+                        y.setSample (0, at, garbage);
+                    host.process (y);
+                    return y;
+                };
+                const auto clean = run (false), hit = run (true);
+                for (int c = 0; c < 2; ++c)
+                {
+                    for (int i = 0; i < hit.getNumSamples(); ++i)
+                        REQUIRE (std::isfinite (hit.getSample (c, i)));
+                    // Half a second later the output is back to normal.
+                    const double a = rms (clean.getReadPointer (c) + at + 24000, 24000);
+                    const double b = rms (hit.getReadPointer (c) + at + 24000, 24000);
+                    CHECK_THAT (toDb (b / a), WithinAbs (0.0, 0.5));
+                }
+            }
+}
+
+TEST_CASE ("Mono layout with every module on", "[robustness][phase2]")
+{
+    TestHost host (1, 1, sr, 512);
+    allOn (host);
+    host.setParam (id::limiterOn, 0.0f);
+    host.prepare (sr, 512);
+    const int lat = host.proc->getLatencySamples();
+    CHECK (lat == 60);
+    auto y = sine (1, 48000, 440.0, 0.3, sr);
+    host.process (y);
+    for (int i = 0; i < y.getNumSamples(); ++i)
+        REQUIRE (std::isfinite (y.getSample (0, i)));
+    CHECK (rms (y.getReadPointer (0) + 24000, 24000) > 0.05);
+}
+

@@ -340,9 +340,9 @@ TEST_CASE ("Global MIX 50 % stays coherent with WAVE on (linear-phase oversampli
             const auto in = sine (1, total, f, 0.001, sr);
             const auto y = render ({ .curve = 0, .driveDb = 0.0f, .globalMix = 50.0f, .oversampling = os }, in);
             const double ratio = toDb (toneAmplitude (y.getReadPointer (0) + skip, window, f, sr) / 0.001);
-            // ADAA's half-sample average costs a little at the very top (more at 2x).
-            CHECK (ratio > (os == 4 ? -0.6 : -1.5));
-            CHECK (ratio < 0.2);
+            // ADAA's droop is compensated (4-tap linear-phase FIR): flat up to 18 kHz.
+            CHECK (ratio > (os == 4 ? -0.1 : -0.35));
+            CHECK (ratio < (os == 4 ? 0.1 : 0.35));
         }
 }
 
@@ -364,4 +364,49 @@ TEST_CASE ("WAVE output does not depend on the block partition", "[wave][blocks]
     std::uniform_int_distribution<int> dist (1, 2048);
     CHECK (bitIdentical (ref, run ([&] { return dist (rng); })));
     CHECK (bitIdentical (ref, run ([] { return 1; })));
+}
+
+TEST_CASE ("Switching 2x <-> 4x while playing: no DC thump, no level dip", "[wave][smoothing]")
+{
+    // Asymmetric, heavily driven: the curve makes DC that the new engine's blocker must already
+    // have removed, and the auto-gain trim must carry over.
+    const int n = 48000 * 3;
+    const auto in = sine (1, n, 100.0, 0.5, sr);
+    for (int to : { 2, 4 })
+    {
+        CAPTURE (to);
+        TestHost host (1, 1, sr, 256);
+        apply (host, { .curve = 0, .driveDb = 24.0f, .symmetry = 1.0f, .oversampling = to == 2 ? 4 : 2 });
+        host.prepare (sr, 256);
+        auto y = in;
+        host.processRange (y, 0, 48000);
+        host.proc->setOversampling (to);
+        host.processRange (y, 48000, n - 48000);
+
+        const int lat = host.proc->getLatencySamples();
+        const float* out = y.getReadPointer (0) + lat;
+        const double steady = rms (out + 36000, 9600);
+        // 20 ms windows = 2 periods of 100 Hz: the mean is the DC, the RMS the level.
+        for (int t = 48000; t < 48000 + 24000; t += 960)
+        {
+            CAPTURE (t);
+            CHECK (std::abs (mean (out + t, 960)) < 2.0e-3);
+            CHECK_THAT (toDb (rms (out + t, 960) / steady), WithinAbs (0.0, 0.25));
+        }
+    }
+}
+
+TEST_CASE ("Glass: no thump when a note ends (the envelope outlives the signal)", "[wave][harmonics]")
+{
+    // A burst, then silence: the Glass envelope holds/releases over ~150 ms after the signal is
+    // gone, while the even Chebyshev terms sit at their constant part T_k(0).
+    auto in = sine (1, 48000, 440.0, 0.5, sr);
+    in.clear (0, 12000, 36000);
+    const auto y = render ({ .curve = 3, .driveDb = 18.0f, .autoGain = false }, in);
+    double peakAfter = 0.0;
+    for (int i = 12000 + 240; i < 48000; ++i)   // 5 ms after the end (filter ringing)
+        peakAfter = std::max (peakAfter, static_cast<double> (std::abs (y.getSample (0, i))));
+    // Even harmonics always carry DC while the signal is below the held envelope; the weights'
+    // signs keep it at |w2 - w4 + w6| = 0.15 of amount * envelope (it was 1.15: a 0.54 thump here).
+    CHECK (peakAfter < 0.2 * wave::glassAmount (18.0) * 0.5);
 }

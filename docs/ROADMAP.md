@@ -56,13 +56,20 @@
 - **Limitador** a −0.3 dBFS.
 - **Tests:** armónicos por curva, auto-gain ±1.5 dB, aliasing medido, latencia, nulls,
   Morph, clicks, DC, coherencia de fase, respuestas de TONE y WIDTH, limitador, cero
-  alocaciones e invariancia de bloques con todo encendido.
+  alocaciones e invariancia de bloques con todo encendido (también con cambios en
+  posiciones impares). Además: cambio 2×/4× sin golpe, final de nota en Glass, muestras
+  basura, Mono Bass sin rotación de fase, carga de proyectos de la Fase 1 y round-trip de
+  texto de todos los parámetros.
 - **Renders A/B** de las 4 curvas con pluck, keys, pad y lead, más ejemplos de TONE y WIDTH.
-- **CPU:** WAVE a 4× entre 1.9 % y 2.7 % de un núcleo; todo encendido, 2.9 %.
+- **CPU:** WAVE a 4× entre 2.0 % y 2.6 % de un núcleo; todo encendido, 3.4 %.
+- **Revisión de cierre** (subagente revisor): 1 bloqueante, 4 importantes y 8 menores,
+  todos corregidos o documentados (D-021…D-026). Durante la corrección apareció el DC de
+  Glass al final de las notas (D-024), también corregido.
 
 ## Notas para fases siguientes
 - F3 en adelante: los módulos sincronizados reciben ya el PPQ desplazado por la latencia
-  anterior (D-026).
+  anterior (D-026). Pendiente para TIDE/ECHO/ISLAND: la posición durante las 60 muestras
+  posteriores a un salto o loop y el desplazamiento del MIDI (D-026, limitación conocida).
 - F9: evaluar ADAA2 o 8× para Warm y Fold a drive alto (D-024), un limitador con true peak
   (D-025) y optimizar el `logcosh` de Warm.
 - F6: escenas aplicadas de forma asíncrona (D-003).

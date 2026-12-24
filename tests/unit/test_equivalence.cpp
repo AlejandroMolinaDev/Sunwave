@@ -93,7 +93,7 @@ float referenceSanitize (float x)
         return 0.0f;
     if (exponent == 0u && mantissa != 0u) // denormal
         return 0.0f;
-    return x;
+    return std::clamp (x, -sunwave::sanitizeLimit, sunwave::sanitizeLimit);   // garbage-level values (phase 2)
 }
 
 std::vector<float> specialValues()
@@ -443,7 +443,7 @@ TEST_CASE ("sanitize matches the reference on large random bit patterns", "[equi
     }
 }
 
-/** The original (pre-optimisation) sanitize loop, verbatim: float comparisons with branches. */
+/** The original (pre-optimisation) sanitize loop, float comparisons with branches (+ the phase-2 clamp). */
 static void originalSanitize (float* data, int numSamples)
 {
     for (int i = 0; i < numSamples; ++i)
@@ -453,6 +453,8 @@ static void originalSanitize (float* data, int numSamples)
             data[i] = 0.0f;
         else if (std::abs (x) > 0.0f && std::abs (x) < std::numeric_limits<float>::min())
             data[i] = 0.0f;
+        else
+            data[i] = std::clamp (x, -sunwave::sanitizeLimit, sunwave::sanitizeLimit);   // added in phase 2
     }
 }
 

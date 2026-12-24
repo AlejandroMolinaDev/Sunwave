@@ -199,7 +199,6 @@ namespace
             host.playHead.loopEnd = 4.0;
         }
 
-        const int pluginLatency = host.proc->getLatencySamples();   // latency of the plugin's own chain
         std::vector<ModuleSlot*> slots;
         if (sc.latentModule > 0)
             slots.push_back (&host.addModule (std::make_unique<LatencyInvertModule> (sc.latentModule)));
@@ -233,27 +232,20 @@ namespace
         for (int c = 0; c < sc.numIn; ++c)
             io.copyFrom (c, 0, input, c, 0, sc.lengthSamples);
 
-        // Automation timing: an event acts on the audio that is at its stage at that moment. With a
-        // latent stage upstream that audio entered earlier, so for the phase-1 comparison every event
-        // is moved later by the latency in front of its stage (INPUT: 0; a test module: the plugin
-        // latency plus the test modules before it; MIX / OUTPUT: the total latency).
+        // Automation timing: an event acts on the audio that is at its stage at that moment.
+        // Phase 2 adds WAVE's constant latency in front of every stage after INPUT; the test
+        // modules' own latency existed in phase 1 too. So, for the phase-1 comparison, every
+        // event after INPUT (test-module toggles, MIX, OUTPUT) moves later by the latency phase 2
+        // added: the total minus the test modules' (read after prepare, when it is reported).
+        int testModulesLatency = 0;
+        for (auto* sl : slots)
+            testModulesLatency += sl->latencySamples();
+        const int addedLatency = latency - testModulesLatency;
         std::vector<Automation> automation = sc.automation;
         if (shiftAutomationByLatency)
             for (auto& a : automation)
-            {
-                int shift = 0;
-                if (a.param == nullptr)
-                {
-                    shift = pluginLatency;
-                    for (int k = 0; k < a.slot && k < static_cast<int> (slots.size()); ++k)
-                        shift += slots[static_cast<size_t> (k)]->latencySamples();
-                }
-                else if (std::string (a.param) != id::inputGain)
-                {
-                    shift = latency;
-                }
-                a.atSample += shift;
-            }
+                if (a.param == nullptr || std::string (a.param) != id::inputGain)
+                    a.atSample += addedLatency;
         std::stable_sort (automation.begin(), automation.end(), [] (const Automation& x, const Automation& y) { return x.atSample < y.atSample; });
 
         std::mt19937 rng (777);
@@ -451,8 +443,10 @@ namespace
     /** Deterministic pink noise (Paul Kellet's filter on seeded white noise), scaled to `rmsDb`. */
     std::vector<float> pinkNoise (int n, double rmsDb, unsigned seed)
     {
+        // std::mt19937's output is specified by the standard (unlike the distributions), so the
+        // generated table is the same with every standard library.
         std::mt19937 rng (seed);
-        std::uniform_real_distribution<double> white (-1.0, 1.0);
+        auto white = [] (std::mt19937& r) { return static_cast<double> (r()) * (2.0 / 4294967295.0) - 1.0; };
         double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
         std::vector<double> v (static_cast<size_t> (n));
         double sum = 0.0;
@@ -478,6 +472,7 @@ namespace
 
     int genAutoGain (const std::string& path)
     {
+        const juce::ScopedNoDenormals noDenormals;   // same FP mode as the audio thread
         constexpr double sr = 48000.0;
         constexpr int n = 72000, skipN = 12000, block = 512;
         const auto noise = pinkNoise (n, -22.0, 2024);

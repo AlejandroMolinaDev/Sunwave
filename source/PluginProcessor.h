@@ -49,7 +49,6 @@ struct UiSnapshot
     std::array<std::atomic<float>, 2> outputPeak {};
 
     std::atomic<float> correlation { 1.0f };      // output L/R correlation (-1..+1), ~300 ms
-    std::atomic<bool> waveEngineRunning { false };
 
     static_assert (std::atomic<double>::is_always_lock_free, "UI snapshot must be lock-free");
 };

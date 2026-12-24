@@ -42,7 +42,6 @@ namespace id
 } // namespace id
 
 /** WAVE curves, in the order of the wave_curve choice parameter (never reorder). */
-enum class WaveCurve { warm = 0, round = 1, fold = 2, glass = 3 };
 
 namespace range
 {
