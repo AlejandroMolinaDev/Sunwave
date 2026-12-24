@@ -3,6 +3,7 @@
 #include "helpers/SignalGen.h"
 #include "helpers/TestHost.h"
 #include "modules/wave/AutoGainTable.h"
+#include "modules/wave/WaveEngine.h"
 #include "modules/wave/WaveShapers.h"
 #include "params/ParamIDs.h"
 
@@ -409,4 +410,86 @@ TEST_CASE ("Glass: no thump when a note ends (the envelope outlives the signal)"
     // Even harmonics always carry DC while the signal is below the held envelope; the weights'
     // signs keep it at |w2 - w4 + w6| = 0.15 of amount * envelope (it was 1.15: a 0.54 thump here).
     CHECK (peakAfter < 0.2 * wave::glassAmount (18.0) * 0.5);
+}
+
+TEST_CASE ("No click when the curve changes to or from Round with Morph up, or twice in a row", "[wave][smoothing]")
+{
+    // Morph blends each curve with Round before the curve crossfade; a change to Round used to
+    // drop the old curve's Morph at once (a step of m * (old - round)). A second change during
+    // the 30 ms fade waits for it instead of cutting the oldest curve.
+    struct Case { float morph; std::vector<std::pair<int, float>> changes; };
+    const std::vector<Case> cases {
+        { 70.0f, { { 24055, 1.0f } } },                       // Warm -> Round at a waveform peak
+        { 70.0f, { { 24055, 1.0f }, { 40055, 2.0f } } },      // ... and Round -> Fold
+        { 0.0f, { { 24055, 3.0f }, { 24355, 2.0f } } },       // Warm -> Glass -> Fold within 30 ms
+        { 40.0f, { { 24055, 3.0f }, { 24355, 1.0f } } },
+    };
+    for (const auto& cs : cases)
+    {
+        CAPTURE (cs.morph, cs.changes.size(), cs.changes.back().second);
+        const int n = 48000;
+        auto y = sine (1, n, 220.0, 0.3, sr);
+        TestHost host (1, 1, sr, 128);
+        apply (host, { .curve = 0, .driveDb = 12.0f, .morph = cs.morph });
+        host.prepare (sr, 128);
+        int pos = 0;
+        for (const auto& [at, curve] : cs.changes)
+        {
+            host.processRange (y, pos, at - pos);
+            pos = at;
+            host.setParam (id::waveCurve, curve);
+        }
+        host.processRange (y, pos, n - pos);
+
+        const int lat = host.proc->getLatencySamples();
+        const float* out = y.getReadPointer (0);
+        const int t = cs.changes.front().first + lat, tEnd = cs.changes.back().first + lat;
+        const double transition = maxSecondDifference (out, t, tEnd + 2880);
+
+        // Bound: the steady state of every curve involved (an intermediate curve can be brighter
+        // than the first and the last), each rendered on its own with the same settings.
+        double steady = 0.0;
+        std::vector<float> curves { 0.0f };
+        for (const auto& ch : cs.changes)
+            curves.push_back (ch.second);
+        for (float cv : curves)
+        {
+            const auto z = render ({ .curve = static_cast<int> (cv), .driveDb = 12.0f, .morph = cs.morph }, sine (1, 24000, 220.0, 0.3, sr));
+            steady = std::max (steady, maxSecondDifference (z.getReadPointer (0), 12000, 24000));
+        }
+        CAPTURE (transition, steady);
+        CHECK (transition <= 1.5 * steady + 1.0e-4);
+    }
+}
+
+TEST_CASE ("WAVE natural latency fits the constant 60 samples at every rate", "[wave][latency]")
+{
+    for (double rate : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 })
+        for (int factorLog2 : { 1, 2 })
+        {
+            CAPTURE (rate, factorLog2);
+            wave::WaveEngine e;
+            e.prepare (rate, 512, 2, factorLog2);
+            CHECK (e.naturalLatency() <= 60.0);
+            // The padding must land on a whole oversampled sample.
+            const double padOs = (60.0 - e.naturalLatency()) * e.factor();
+            CHECK (std::abs (padOs - std::round (padOs)) < 1.0e-9);
+        }
+}
+
+TEST_CASE ("Auto-gain keeps measuring a sustained hot input (above +12 dBFS)", "[wave][autogain]")
+{
+    // Only isolated spikes pause the measurement; a hot signal from the start must not latch it.
+    const auto in = sine (1, 96000, 220.0, 0.5, sr);
+    WaveConfig c { .curve = 3, .driveDb = 6.0f };
+    TestHost host (1, 1, sr, 512);
+    apply (host, c);
+    host.setParam (id::inputGain, 24.0f);   // WAVE sees peaks of ~7.9 (+18 dBFS)
+    host.prepare (sr, 512);
+    auto y = in;
+    host.process (y);
+    const int lat = host.proc->getLatencySamples();
+    const double inRms = rms (in.getReadPointer (0) + 48000, 48000) * std::pow (10.0, 24.0 / 20.0);
+    const double outRms = rms (y.getReadPointer (0) + 48000 + lat, 48000 - lat);
+    CHECK_THAT (toDb (outRms / inRms), WithinAbs (0.0, 1.5));
 }

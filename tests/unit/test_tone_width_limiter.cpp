@@ -68,6 +68,28 @@ TEST_CASE ("TONE at 0 dB / 0 dB is a bit-exact null (module on)", "[tone][null]"
     CHECK (bitIdentical (y, delayedBy (in, host.proc->getLatencySamples())));
 }
 
+TEST_CASE ("Identity values stay bit-exact with float residues (arm64 FMA, host rounding)", "[tone][width][null]")
+{
+    // On arm64 JUCE's snap-to-interval is fused into an FMA: Sunlight's 0 dB default arrives as
+    // -1.34e-7 (reproduced on x86 with -mfma -ffp-contract=fast). Inject such residues directly.
+    TestHost host;
+    host.setParam (id::toneOn, 1.0f);
+    host.setParam (id::widthOn, 1.0f);
+    host.setParam (id::widthMonoBass, 0.0f);
+    host.setParam (id::waveOn, 1.0f);
+    host.setParam (id::waveMix, 0.0f);
+    auto& state = host.proc->getState();
+    state.getRawParameterValue (id::toneSunlight)->store (-1.34110451e-7f);
+    state.getRawParameterValue (id::toneAir)->store (2.0e-7f);
+    state.getRawParameterValue (id::widthAmount)->store (100.0f + 7.6e-6f);
+    state.getRawParameterValue (id::waveMorph)->store (3.0e-7f);
+    host.prepare (sr, 512);
+    const auto in = makeTestSignal (2, 24000, sr, 5);
+    auto y = in;
+    host.process (y);
+    CHECK (bitIdentical (y, delayedBy (in, host.proc->getLatencySamples())));
+}
+
 // ---------------------------------------------------------------------------
 // WIDTH
 // ---------------------------------------------------------------------------
@@ -308,10 +330,12 @@ TEST_CASE ("Parameter changes at odd positions: output does not depend on the bl
         { 30011, id::toneAir, 4.0f },       { 33331, id::limiterOn, 0.0f },     // TONE wakes up mid-interval
         { 36007, id::widthAmount, 160.0f },
     };
+    int factor = 4;
     auto run = [&] (std::function<int()> sizes)
     {
         TestHost host (2, 2, sr, 512);
         allOn (host);
+        host.proc->setOversampling (factor);
         host.prepare (sr, 512);
         auto b = makeTestSignal (2, 44100, sr, 23);
         int pos = 0;
@@ -324,12 +348,17 @@ TEST_CASE ("Parameter changes at odd positions: output does not depend on the bl
         host.processRange (b, pos, b.getNumSamples() - pos, sizes);
         return b;
     };
-    const auto ref = run ({});
-    std::mt19937 rng (29);
-    std::uniform_int_distribution<int> dist (1, 700);
-    CHECK (bitIdentical (ref, run ([&] { return dist (rng); })));
-    CHECK (bitIdentical (ref, run ([] { return 1; })));
-    CHECK (bitIdentical (ref, run ([] { return 61; })));
+    for (int f : { 4, 2 })   // chunks of 16 and 32 base samples
+    {
+        CAPTURE (f);
+        factor = f;
+        const auto ref = run ({});
+        std::mt19937 rng (29);
+        std::uniform_int_distribution<int> dist (1, 700);
+        CHECK (bitIdentical (ref, run ([&] { return dist (rng); })));
+        CHECK (bitIdentical (ref, run ([] { return 1; })));
+        CHECK (bitIdentical (ref, run ([] { return 61; })));
+    }
 }
 
 TEST_CASE ("Mono Bass: no phase rotation between mid and side above the crossover", "[width]")
@@ -361,7 +390,8 @@ TEST_CASE ("A garbage sample (huge or infinite) does not silence the plugin", "[
     // Sanitize clamps it to +60 dBFS; WAVE's filters, the Glass envelope, the auto-gain trim and
     // the limiter's held envelope must all recover (no NaN latch, no seconds-long release).
     for (int at : { 1000, 48000 })   // during the auto-gain warm-up and in steady state
-        for (float garbage : { 3.0e38f, std::numeric_limits<float>::infinity(), -1.0e30f })
+        // (inf is sanitised to 0: it only has to stay finite; the others are clamped to +-1000.)
+        for (float garbage : { 3.0e38f, -1.0e30f, 5000.0f, std::numeric_limits<float>::infinity() })
             for (float inputDb : { 0.0f, 6.0f })
             {
                 CAPTURE (at, garbage, inputDb);

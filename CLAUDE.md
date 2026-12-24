@@ -78,6 +78,8 @@ Tests link the plugin's shared-code static library (`Sunwave`); see `tests/CMake
   (partition-independent clock). Randomness = hash(seed, cycle index), no stateful RNG.
 - Smoothers advance per sample (block-size invariant) and settle bit-exactly on target.
 - Fast paths for exact 0/1 gains keep MIX 0 % / defaults bit-exact (tests rely on it).
+  Identity values are snapped at the processor boundary (residues within 1e-4: arm64 FMA,
+  host rounding — D-027); never compare a raw parameter value with 0 inside a module.
 - Processor splits host blocks larger than the prepared size into chunks; each chunk gets
   `TransportState::atOffset()` and only its own MIDI events.
 - `ModuleSlot` keeps the module's latency on the bypass/crossfade path (constant latency);

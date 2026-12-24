@@ -41,9 +41,13 @@ public:
     void prepare (double baseSampleRate, int maxBlock, int numChannels, int factorLog2);
 
     /** JUCE's own (possibly fractional) latency of the up/down chain, base-rate samples. */
-    [[nodiscard]] double filterLatency() const noexcept { return filterLatencySamples; }
+    /** Natural latency in base-rate samples: up/down filters + the engine's internal delay. */
+    [[nodiscard]] double naturalLatency() const noexcept
+    {
+        return filterLatencySamples + static_cast<double> (internalDelayOs) / static_cast<double> (1 << factorLog2);
+    }
 
-    /** Pads the total latency to `targetLatency` base-rate samples (must be >= filterLatency()). */
+    /** Pads the total latency to `targetLatency` base-rate samples (must be >= naturalLatency()). */
     void setTargetLatency (int targetLatency);
 
     void reset() noexcept;
@@ -115,7 +119,9 @@ private:
     // Adaptive auto-gain trim on top of the static table (D-024): linked RMS envelopes of the
     // input and of the wet signal (before Tone), compared at chunk boundaries.
     double envIn = 0.0, envWet = 0.0, envCoeff = 0.9999;
-    int measureFreeze = 0, measureFreezeSamples = 1920;   // auto-gain measurement pause after an over-cap sample
+    int measureFreeze = 0, measureFreezeSamples = 1920;   // auto-gain measurement pause after a spike
+    double spikeEnv = 0.0, spikeEnvCoeff = 0.9999;        // ~50 ms input power, for spike detection
+    bool lastSymVarying = false;                           // last sample of the previous chunk used per-sample curves
     LinearSmoother trimSmoother;
 
     int chunkPhase = 0;                                   // position inside the current absolute chunk

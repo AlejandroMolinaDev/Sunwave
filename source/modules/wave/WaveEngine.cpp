@@ -13,10 +13,13 @@ namespace
     constexpr double roundLpBaseHz = 5000.0;      // Round's post low-pass at 0 dB drive...
     constexpr double roundLpOctavesPer12dB = 1.0; // ...one octave lower per 12 dB of drive
     constexpr double toneOpenHz = 19999.0;        // at the top of the range the Tone filter is bypassed
-    constexpr double glassHoldSeconds = 0.050;
-    constexpr double measureCapSq = 4.0 * 4.0;     // +12 dBFS
+    constexpr double glassHoldSeconds = 0.050;     // longer than one period down to 20 Hz
+    constexpr double measureCapSq = 16.0 * 16.0;   // +24 dBFS: the loudest legitimate level
+    constexpr double spikeMinSq = 4.0 * 4.0;       // a spike is above +12 dBFS...
+    constexpr double spikeRatio = 100.0;           // ...and 20 dB above the recent input power
+    constexpr double spikeEnvSeconds = 0.050;
     constexpr double measureHighPassHz = 20.0;
-    constexpr double glassEnvMax = 16.0;            // +24 dBFS    // longer than one period down to 20 Hz
+    constexpr double glassEnvMax = 16.0;           // +24 dBFS
     constexpr double glassReleaseSeconds = 0.100;
     constexpr double glassHoldRefresh = 0.995;
     constexpr double trimWindowSeconds = 0.400;    // RMS windows of the adaptive auto-gain trim
@@ -95,8 +98,9 @@ void WaveEngine::prepare (double baseSampleRate, int maxBlock, int numChannels, 
     trimSmoother.prepare (osRate, trimRampSeconds);
     envCoeff = std::exp (-1.0 / (trimWindowSeconds * osRate));
     measureFreezeSamples = static_cast<int> (0.010 * osRate);
+    spikeEnvCoeff = std::exp (-1.0 / (spikeEnvSeconds * osRate));
 
-    setTargetLatency (static_cast<int> (std::ceil (filterLatencySamples - 1.0e-9)));
+    setTargetLatency (static_cast<int> (std::ceil (naturalLatency() - 1.0e-9)));
     snapToSettings (target);
     reset();
 }
@@ -135,6 +139,8 @@ void WaveEngine::reset() noexcept
     chunkPhase = 0;
     envIn = envWet = 0.0;
     measureFreeze = 0;
+    spikeEnv = 0.0;
+    lastSymVarying = false;
     trimSmoother.snapTo (1.0f);
     neededCurves.fill (false);
     neededCurves[static_cast<size_t> (currentCurve)] = true;
@@ -352,7 +358,8 @@ void WaveEngine::process (const AudioView& io) noexcept
 
     float drive[chunk], mixv[chunk], morph[chunk], agCur[chunk], agPrev[chunk], agRound[chunk];
     float gAmount[chunk], fade[chunk], toneBlend[chunk], trim[chunk], sym[chunk];
-    bool symVar[chunk], over[chunk];
+    bool symVar[chunk];
+    double rawSq[chunk], maxSq[chunk];
     double sqIn[chunk], sqWet[chunk];
 
     // Chunks are aligned to absolute (oversampled) sample positions, not to the block start,
@@ -384,8 +391,7 @@ void WaveEngine::process (const AudioView& io) noexcept
             // precomputed curve is used. Decided per sample: no partition dependence, no steps.
             symVar[i] = ! exactlyEqual (sym[i], symAtChunk);
             anySymVar = anySymVar || symVar[i];
-            sqIn[i] = sqWet[i] = 0.0;
-            over[i] = false;
+            sqIn[i] = sqWet[i] = rawSq[i] = maxSq[i] = 0.0;
         }
         if (anySymVar)
             for (int c = 0; c < numCurves; ++c)
@@ -404,6 +410,9 @@ void WaveEngine::process (const AudioView& io) noexcept
                 const double xi = x[i];
                 const double u = drive[i] * xi;
                 const bool varying = symVar[i];
+                // The first chunk-curve sample after per-sample ones: ADAA's cached G1 belongs to
+                // the previous sample's curve, so it is recomputed (time-varying step) once.
+                const bool adaaVarying = varying || (i > 0 ? symVar[i - 1] : lastSymVarying);
                 const auto glassW = varying ? glassWeightsFor (sym[i]) : chunkGlassWeights;
                 auto curveFor = [&] (Curve cv) -> const BiasedCurve&
                 {
@@ -413,22 +422,24 @@ void WaveEngine::process (const AudioView& io) noexcept
 
                 double roundVal = 0.0;
                 if (neededCurves[static_cast<size_t> (Curve::round)])
-                    roundVal = curveSample (ch, Curve::round, curveFor (Curve::round), u, xi, gAmount[i], glassW, varying);
+                    roundVal = curveSample (ch, Curve::round, curveFor (Curve::round), u, xi, gAmount[i], glassW, adaaVarying);
 
                 auto curveOut = [&] (Curve cv) -> double
                 {
                     return cv == Curve::round ? roundVal
-                                              : curveSample (ch, cv, curveFor (cv), u, xi, gAmount[i], glassW, varying);
+                                              : curveSample (ch, cv, curveFor (cv), u, xi, gAmount[i], glassW, adaaVarying);
                 };
 
-                double wet = agCur[i] * curveOut (currentCurve);
+                // Morph blends each curve with Round before the curve crossfade, so a change to (or
+                // from) Round while Morph is up stays continuous. For Round itself the blend adds
+                // morph * (agRound - agCur) * round, exactly 0 once both gains have settled.
+                auto morphed = [&] (double v) { return morphing ? v + morph[i] * (agRound[i] * roundVal - v) : v; };
+                double wet = morphed (agCur[i] * curveOut (currentCurve));
                 if (fadingCurve && fade[i] < 1.0f)
                 {
-                    const double old = agPrev[i] * curveOut (previousCurve);
+                    const double old = morphed (agPrev[i] * curveOut (previousCurve));
                     wet = old + fade[i] * (wet - old);
                 }
-                if (morphing && currentCurve != Curve::round)
-                    wet += morph[i] * (agRound[i] * roundVal - wet);
 
                 // ADAA droop compensation (linear phase, delay 1.5): wet total delay = 2 samples.
                 const double comp = compA * (wet + ch.w3) + compB * (ch.w1 + ch.w2);
@@ -442,14 +453,12 @@ void WaveEngine::process (const AudioView& io) noexcept
                 wet = ch.dc.process (wet);
                 // Linked envelopes (summed over channels) of what is heard: both signals go through
                 // a 20 Hz high-pass (measurement only), so infrasonic offsets (even-order DC tails)
-                // do not count. Values are capped at +12 dBFS, and the measurement pauses for 10 ms
-                // after any input sample above that (with the oversampler's ringing and the
-                // high-pass tail around it): an isolated peak or a garbage sample cannot hijack
-                // the 400 ms trim measurement.
+                // do not count; values are capped at +24 dBFS. Spikes pause it (see below).
                 const double mIn = ch.measureIn.process (xi), mWet = ch.measureWet.process (wet);
                 sqIn[i] += std::min (mIn * mIn, measureCapSq);
                 sqWet[i] += std::min (mWet * mWet, measureCapSq);
-                over[i] = over[i] || (xi * xi > measureCapSq);
+                rawSq[i] += xi * xi;
+                maxSq[i] = std::max (maxSq[i], xi * xi);
                 wet *= trim[i];
 
                 // The Tone filter runs exactly while its blend is above 0, and starts from a clean
@@ -474,15 +483,21 @@ void WaveEngine::process (const AudioView& io) noexcept
             }
         }
 
-        if (target.autoGain)
-            for (int i = 0; i < len; ++i)
-            {
-                measureFreeze = over[i] ? measureFreezeSamples : std::max (0, measureFreeze - 1);
-                if (measureFreeze > 0)
-                    continue;
-                envIn = envCoeff * envIn + (1.0 - envCoeff) * sqIn[i];
-                envWet = envCoeff * envWet + (1.0 - envCoeff) * sqWet[i];
-            }
+        // A spike (an input sample above +12 dBFS and 20 dB above the input power of the last
+        // ~50 ms: a garbage sample, or an isolated click) pauses the 400 ms measurement for 10 ms,
+        // with the oversampler's ringing and the high-pass tail around it, so it cannot hijack the
+        // trim. A sustained hot signal is not a spike: it keeps being measured.
+        for (int i = 0; i < len; ++i)
+        {
+            const bool spike = maxSq[i] > spikeMinSq && maxSq[i] > spikeRatio * spikeEnv;
+            spikeEnv = spikeEnvCoeff * spikeEnv + (1.0 - spikeEnvCoeff) * std::min (rawSq[i], measureCapSq);
+            measureFreeze = spike ? measureFreezeSamples : std::max (0, measureFreeze - 1);
+            if (! target.autoGain || measureFreeze > 0)
+                continue;
+            envIn = envCoeff * envIn + (1.0 - envCoeff) * sqIn[i];
+            envWet = envCoeff * envWet + (1.0 - envCoeff) * sqWet[i];
+        }
+        lastSymVarying = symVar[len - 1];
     }
 
     for (int c = 0; c < chans; ++c)

@@ -505,7 +505,7 @@ namespace
                         float* ch[] = { buf.data() + pos };
                         e.process ({ ch, 1, std::min (block, n - pos) });
                     }
-                    const int lat = static_cast<int> (std::ceil (e.filterLatency() - 1.0e-9));
+                    const int lat = static_cast<int> (std::ceil (e.naturalLatency() - 1.0e-9));
                     double outSum = 0.0;
                     for (int i = skipN + lat; i < n; ++i)
                         outSum += static_cast<double> (buf[static_cast<size_t> (i)]) * buf[static_cast<size_t> (i)];

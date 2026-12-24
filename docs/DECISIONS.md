@@ -238,8 +238,12 @@ escenas (F6).
   [a, b, b, a] (b = 0.5 − a, a calculado en `prepare` para la respuesta más plana hasta
   min(20 kHz, 0.45 fs)) lo compensa con fase lineal. Así el retardo total del motor es
   exactamente 2 muestras sobremuestreadas, y el camino seco interno de WAVE es un retardo
-  puro de 2. Respuesta medida a −60 dBFS: ±0.1 dB a 4× y ±0.35 dB a 2× hasta 18 kHz (antes
-  −0.6 / −1.6 dB).
+  puro de 2. Respuesta a −60 dBFS hasta 18 kHz (antes −0.6 / −1.6 dB):
+  - ±0.1 dB a 4×.
+  - A 2×: ±0.30 dB a 48 kHz (medido) y ±0.41 dB a 44.1 kHz (calculado; el test de
+    coherencia corre a 48 kHz).
+  - La latencia natural de cada motor (filtros + 2 muestras internas) es 50 a 2× y 60 a 4×.
+    Un test comprueba que cabe en las 60 constantes a los 6 sample rates.
 - **Aliasing medido a 4×** (peor caso con fundamentales primas de 1, 3, 7 y 10 kHz a
   −6 dBFS):
 
@@ -259,10 +263,14 @@ escenas (F6).
   4 curvas × 5 drives × 4 fuentes.
   - La medición mide lo que se oye: las dos señales pasan por un pasa-altos de 20 Hz (solo en
     la medición), así que las colas infrasónicas de DC no cuentan.
-  - Cada muestra cuenta como máximo +12 dBFS, y la medición se pausa 10 ms después de
-    cualquier muestra de entrada por encima de eso (con el ringing del sobremuestreo). Sin
-    esto, una sola muestra basura llevaba el ajuste a su tope (+2.6 dB durante 0.5 s); ahora
-    son +0.4 dB y bajando.
+  - Cada muestra cuenta como máximo +24 dBFS (el nivel legítimo más alto).
+  - Un pico aislado (una muestra por encima de +12 dBFS y 20 dB por encima de la potencia de
+    entrada de los últimos ~50 ms) pausa la medición 10 ms, con el ringing del sobremuestreo.
+    Sin esto, una sola muestra basura llevaba el ajuste a su tope (+2.6 dB durante 0.5 s);
+    ahora son +0.4 dB y bajando.
+  - Una señal fuerte sostenida no es un pico y se sigue midiendo. Una primera versión
+    pausaba con cualquier muestra por encima de +12 dBFS, y con INPUT alto el ajuste quedaba
+    congelado para siempre (hallazgo de la segunda revisión).
 - **Mezcla interna de WAVE** al ritmo sobremuestreado. Con Mix 0 % el motor se detiene y el
   bypass del `ModuleSlot` interno da un null exacto alineado con la latencia.
 - **Cambio de factor 2× / 4×:** el motor nuevo copia el estado del ajuste adaptativo, se
@@ -270,9 +278,18 @@ escenas (F6).
   asiente, y luego hace un crossfade de 30 ms. La latencia no cambia. Antes, con 64 muestras
   de calentamiento, quedaba un golpe de DC (−25 dBFS) y una caída de 1.6 dB (hallazgo del
   revisor). Ahora, con Warm a +24 dB y Symmetry +1, el DC es < 2·10⁻³ y el nivel ±0.25 dB.
+  Si se vuelve al factor anterior durante el calentamiento, el cambio se cancela, porque
+  todavía no se oyó nada.
 - **Cambios de curva:** se encolan y empiezan en el siguiente límite absoluto de trozo, uno
   a la vez: un segundo cambio durante los 30 ms del fade espera a que termine, en vez de
   cortar la curva más antigua. La curva nueva arranca con su propio auto-gain.
+- **Morph se aplica a cada curva antes del crossfade de curva,** incluida Round, donde suma
+  morph · (agRound − agCur) · round, que es exactamente 0 con las ganancias asentadas. Antes,
+  al cambiar a Round con Morph alto, la curva vieja perdía su Morph de golpe: un click de
+  m · (vieja − Round), anterior a la revisión (hallazgo de la segunda revisión).
+- **ADAA tras una rampa:** la primera muestra que vuelve a la curva del trozo recalcula G1
+  (paso de función variable), también entre trozos. Si Symmetry vuelve exactamente al valor
+  del trozo, ya no queda un G1 de la curva anterior.
 - **Mix 0 %:** el slot interno se apaga en cuanto llega el valor 0 (decidido por el objetivo,
   no al asentarse el suavizado). Su fade de 30 ms cubre la rampa de 20 ms del mix, así que
   el resultado no depende de la partición.
@@ -325,3 +342,24 @@ escenas (F6).
     de test: eso producía diferencias de −30 dB que no eran del plugin.
   - Sin el desplazamiento, los escenarios con automatización después de la etapa latente
     difieren por el corrimiento esperado de 60 muestras.
+
+## D-027 — Puntos de identidad robustos a residuos de float (arm64) · F2 · aceptada
+**Problema:** el null de TONE a 0 dB / 0 dB falló dos veces en macOS (Apple Silicon) y nunca
+en Linux ni en Windows. En arm64 el compilador fusiona en una FMA el ajuste al paso de JUCE
+(`start + interval · n`). Con Sunlight (−6…+6 dB, paso 0.01) el valor por defecto llega como
+−1.34·10⁻⁷ en lugar de 0, así que TONE nunca entraba en su bypass bit-exacto. No se oye,
+pero rompe la promesa de null (D-001) y gasta CPU. Se reprodujo en x86 compilando con
+`-mfma -ffp-contract=fast`.
+
+**Alternativas:**
+- **A (elegida):** en el procesador, los valores a menos de 10⁻⁴ (dB o %) de un punto de
+  identidad pasan a ser exactamente ese punto: Sunlight y Air en 0, Width en 100 % y Morph
+  en 0. Es lo mismo que ya hacían MIX y las ganancias en la Fase 1 (`mixFromPercent`,
+  `GainStage`). Funciona con cualquier CPU y cualquier host, y no toca ningún otro valor (la
+  comparación con la Fase 1 sigue idéntica).
+- **B:** quitar el paso de los rangos, o compilar con `-ffp-contract=off`. Lo primero cambia
+  la resolución de los controles. Lo segundo solo arregla nuestra build, no los valores que
+  envían los hosts, y cuesta velocidad.
+
+**Test:** "Identity values stay bit-exact with float residues" inyecta los residuos de arm64.
+Sin el arreglo falla igual que en macOS.

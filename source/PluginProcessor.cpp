@@ -29,6 +29,18 @@ namespace
             return 1.0f;
         return m;
     }
+
+    /**
+     * Values within `eps` of an identity point become exactly that point. Hosts and CPUs can
+     * deliver residues: on arm64 the compiler fuses JUCE's snap-to-interval (start + step * n)
+     * into an FMA, so Sunlight's 0 dB default (range -6..+6, step 0.01) arrives as -1.3e-7 and
+     * TONE would never reach its bit-exact bypass. Same idea as mixFromPercent above.
+     */
+    float snapNear (float value, float identity, float eps) noexcept
+    {
+        return std::abs (value - identity) <= eps ? identity : value;
+    }
+    constexpr float identityEps = 1.0e-4f;   // dB or %: far below any audible or visible step
 } // namespace
 
 SunwaveAudioProcessor::SunwaveAudioProcessor()
@@ -136,7 +148,7 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     ws.driveDb = p.waveDriveDb->load();
     ws.symmetry = p.waveSymmetry->load();
     ws.toneHz = p.waveToneHz->load();
-    ws.morph = p.waveMorphPercent->load() * 0.01;
+    ws.morph = snapNear (p.waveMorphPercent->load(), 0.0f, identityEps) * 0.01;
     ws.mix = mixFromPercent (p.waveMixPercent->load());
     ws.autoGain = on (p.waveAutoGain);
     wave->setOversamplingFactorLog2 (oversampling.load (std::memory_order_relaxed) <= 2 ? 1 : 2);
@@ -145,18 +157,22 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     toneSlot->setEnabled (on (p.toneOn));
     widthSlot->setEnabled (on (p.widthOn));
 
+    const float sunlightDb = snapNear (p.toneSunlightDb->load(), 0.0f, identityEps);
+    const float airDb = snapNear (p.toneAirDb->load(), 0.0f, identityEps);
+    const float widthPercent = snapNear (p.widthPercent->load(), 100.0f, identityEps);
+
     if (snap)
     {
         wave->snapToSettings (ws);
-        tone->snapGains (p.toneSunlightDb->load(), p.toneAirDb->load());
-        width->snapSettings (p.widthPercent->load(), on (p.widthMonoBass));
+        tone->snapGains (sunlightDb, airDb);
+        width->snapSettings (widthPercent, on (p.widthMonoBass));
         limiter.snapEnabled (on (p.limiterOn));
     }
     else
     {
         wave->setSettings (ws);
-        tone->setGains (p.toneSunlightDb->load(), p.toneAirDb->load());
-        width->setSettings (p.widthPercent->load(), on (p.widthMonoBass));
+        tone->setGains (sunlightDb, airDb);
+        width->setSettings (widthPercent, on (p.widthMonoBass));
         limiter.setEnabled (on (p.limiterOn));
     }
 }

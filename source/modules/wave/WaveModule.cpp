@@ -19,7 +19,7 @@ public:
             engines[i].prepare (spec.sampleRate, spec.maxBlockSize, spec.numChannels, i + 1);
 
         // Constant latency: the larger of the two padded latencies, for both factors.
-        const double l = std::max (engines[0].filterLatency(), engines[1].filterLatency());
+        const double l = std::max (engines[0].naturalLatency(), engines[1].naturalLatency());
         latency = static_cast<int> (std::ceil (l - 1.0e-9));
         for (auto& e : engines)
             e.setTargetLatency (latency);
@@ -46,6 +46,8 @@ public:
     void process (const AudioView& io, const ProcessContext&) noexcept override
     {
         const int want = requested.load (std::memory_order_relaxed);
+        if (pending >= 0 && want == active && warmLeft > 0)
+            pending = -1;   // switched back during the warm-up: nothing was heard yet, cancel
         if (want != active && pending < 0)
         {
             pending = want;

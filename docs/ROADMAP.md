@@ -62,9 +62,12 @@
   texto de todos los parámetros.
 - **Renders A/B** de las 4 curvas con pluck, keys, pad y lead, más ejemplos de TONE y WIDTH.
 - **CPU:** WAVE a 4× entre 2.0 % y 2.6 % de un núcleo; todo encendido, 3.4 %.
-- **Revisión de cierre** (subagente revisor): 1 bloqueante, 4 importantes y 8 menores,
-  todos corregidos o documentados (D-021…D-026). Durante la corrección apareció el DC de
-  Glass al final de las notas (D-024), también corregido.
+- **Revisión de cierre**, en dos pasadas del subagente revisor:
+  - Primera: 1 bloqueante, 4 importantes y 8 menores.
+  - Segunda, sobre las correcciones: 0 bloqueantes, 3 importantes y 7 menores.
+  - Todos quedaron corregidos o documentados (D-021…D-027).
+  - Durante la corrección aparecieron además el DC de Glass al final de las notas (D-024) y
+    el null de TONE en Apple Silicon (D-027), también corregidos.
 
 ## Notas para fases siguientes
 - F3 en adelante: los módulos sincronizados reciben ya el PPQ desplazado por la latencia

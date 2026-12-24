@@ -5,6 +5,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -176,13 +177,33 @@ inline juce::AudioBuffer<float> delayedBy (const juce::AudioBuffer<float>& in, i
     return out;
 }
 
+/** True if both buffers are bit-identical. On a mismatch it prints where (and the values), so a
+ *  failure on a CI machine can be diagnosed from the log alone. */
 inline bool bitIdentical (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
 {
     if (a.getNumChannels() != b.getNumChannels() || a.getNumSamples() != b.getNumSamples())
+    {
+        std::fprintf (stderr, "bitIdentical: shape %dx%d vs %dx%d\n", a.getNumChannels(), a.getNumSamples(),
+                      b.getNumChannels(), b.getNumSamples());
         return false;
+    }
     for (int c = 0; c < a.getNumChannels(); ++c)
         if (std::memcmp (a.getReadPointer (c), b.getReadPointer (c), sizeof (float) * static_cast<size_t> (a.getNumSamples())) != 0)
+        {
+            int first = 0, count = 0;
+            float maxDiff = 0.0f;
+            for (int i = a.getNumSamples() - 1; i >= 0; --i)
+                if (std::memcmp (a.getReadPointer (c) + i, b.getReadPointer (c) + i, sizeof (float)) != 0)
+                {
+                    first = i;
+                    ++count;
+                    maxDiff = std::max (maxDiff, std::abs (a.getSample (c, i) - b.getSample (c, i)));
+                }
+            std::fprintf (stderr, "bitIdentical: channel %d, %d samples differ, first at %d (%.9g vs %.9g), max |diff| %.3g\n",
+                          c, count, first, static_cast<double> (a.getSample (c, first)),
+                          static_cast<double> (b.getSample (c, first)), static_cast<double> (maxDiff));
             return false;
+        }
     return true;
 }
 

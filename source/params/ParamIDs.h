@@ -41,8 +41,6 @@ namespace id
     inline constexpr const char* limiterOn = "limiter_on";
 } // namespace id
 
-/** WAVE curves, in the order of the wave_curve choice parameter (never reorder). */
-
 namespace range
 {
     inline constexpr float gainMinDb = -24.0f;
