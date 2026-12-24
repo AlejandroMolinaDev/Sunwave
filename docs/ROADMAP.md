@@ -3,8 +3,8 @@
 | Fase | Entregable | Estado |
 |---|---|---|
 | 1 | Fundaciones: CMake + JUCE + CLAP, MIDI, layouts, CI, docs, Theme.h, UI mínima (Input/Output/Mix, BPM/PPQ, última nota) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
-| 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** Pendiente: verificación del dueño en FL Studio |
-| 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | Pendiente |
+| 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** Pendiente: confirmar en el CI de macOS el arreglo del null de TONE (D-027, commit 9f5d516) y verificación del dueño en FL Studio |
+| 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | En curso |
 | 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | Pendiente |
 | 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | Pendiente |
 | 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | Pendiente |
