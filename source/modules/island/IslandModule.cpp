@@ -279,8 +279,8 @@ void IslandModule::readMidi (const MidiState& midi, std::int64_t now) noexcept
         const int note = e.note;
         auto forget = [this] (int n)
         {
-            auto* end = held.begin() + numHeld;
-            if (auto* found = std::find (held.begin(), end, n); found != end)
+            const auto end = held.begin() + numHeld;
+            if (const auto found = std::find (held.begin(), end, n); found != end)
             {
                 std::rotate (found, found + 1, end);
                 --numHeld;
