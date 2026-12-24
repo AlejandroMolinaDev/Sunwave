@@ -8,9 +8,9 @@
 | 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | **Implementada.** CI verde en los 3 sistemas (61d4626). Pendiente: verificación del dueño |
 | 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | **Implementada.** CI verde (61d4626). Pendiente: aprobación de oído del dueño |
 | 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | **Implementada.** CI verde (61d4626). Pendiente: verificación del dueño |
-| 7 | UI final (sección 11), 3 temas, fuente OFL embebida, tooltips completos | **Implementada.** Pendiente: revisión visual del dueño en FL al 100 y 150 % |
-| 8 | 48 presets + navegador + guías (`GUIA_USUARIO_es.md`, `COMO_FUNCIONA.md`) | **Implementada.** Pendiente: comprobar que todo persiste al reabrir el `.flp` |
-| 9 | Rendimiento, `DAW_MATRIX.md`, empaquetado | **Implementada.** Objetivos de CPU cumplidos. Pendiente: confirmación en FL Studio (Windows y Mac) |
+| 7 | UI final (sección 11), 3 temas, fuente OFL embebida, tooltips completos | **Implementada.** CI verde en los 3 sistemas (9d629d8). Pendiente: revisión visual del dueño en FL al 100 y 150 % |
+| 8 | 48 presets + navegador + guías (`GUIA_USUARIO_es.md`, `COMO_FUNCIONA.md`) | **Implementada.** CI verde (9d629d8). Pendiente: comprobar que todo persiste al reabrir el `.flp` |
+| 9 | Rendimiento, `DAW_MATRIX.md`, empaquetado | **Implementada.** CI verde (9d629d8). Objetivos de CPU cumplidos. Pendiente: confirmación en FL Studio (Windows y Mac) |
 
 ## Fase 1: qué hay
 - Plugin VST3, AU (`aumf`), CLAP y Standalone. Acepta MIDI. Layouts mono→mono, mono→estéreo
