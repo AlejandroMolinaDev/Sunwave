@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Collects the built plugins into dist/<artifact>/ with a short Spanish README.
+# Collects the built plugins into dist/<artifact>/ with a short Spanish README, one folder per
+# format plus dist/Sunwave-<OS>/ with every format and the user guide.
 # On macOS each format is zipped with `ditto` to keep permissions, symlinks and
 # the ad-hoc signature intact (GitHub artifacts drop file permissions).
 #   tools/ci/package.sh <Windows|macOS> <artefacts dir>
@@ -28,3 +29,18 @@ for fmt in $FORMATS; do
     fi
     echo "packaged $name"
 done
+
+# Everything together: the download the user guide points to.
+all="$DIST/Sunwave-$OS_NAME"
+mkdir -p "$all"
+cp "packaging/LEEME_$OS_NAME.txt" "$all/LEEME.txt"
+cp docs/GUIA_USUARIO_es.md THIRD_PARTY_LICENSES.md "$all/"
+for fmt in $FORMATS; do
+    if [ "$OS_NAME" = "macOS" ]; then
+        cp "$DIST/Sunwave-$OS_NAME-$fmt/Sunwave-$OS_NAME-$fmt.zip" "$all/"
+    else
+        mkdir -p "$all/$fmt"
+        cp -R "$ART/$fmt/." "$all/$fmt/"
+    fi
+done
+echo "packaged Sunwave-$OS_NAME"

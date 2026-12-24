@@ -50,6 +50,7 @@ public:
     /** Call when it is shown: files may have changed meanwhile. */
     void open()
     {
+        presets.settings().reload();
         presets.rescan();
         styleFields();
         nameField.setText (presets.current() >= 0 && presets.entries()[static_cast<size_t> (presets.current())].factory == nullptr ? presets.currentName() : juce::String(), false);
@@ -179,6 +180,15 @@ private:
 
     void save()
     {
+        // Replacing a preset other than the one in use needs a second press.
+        const auto wanted = nameField.getText().trim();
+        if (presets.exists (wanted) && wanted != presets.currentName() && wanted != replacing)
+        {
+            replacing = wanted;
+            message (juce::Result::fail (utf8 ("Ya tienes un preset con ese nombre: pulsa SAVE otra vez para reemplazarlo.")), {});
+            return;
+        }
+        replacing.clear();
         const auto result = presets.save (nameField.getText());
         message (result, juce::String ("Guardado: ") + presets.currentName());
         if (result.wasOk())
@@ -236,6 +246,7 @@ private:
     static constexpr int starWidth = layout::grid * 4;
     presets::PresetManager& presets;
     std::vector<int> shown;
+    juce::String replacing;   // name waiting for the second press of SAVE
     juce::ComboBox category;
     juce::TextEditor search, nameField;
     juce::ListBox list;

@@ -30,7 +30,7 @@ public:
         const auto& theme = static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme();
         g.fillAll (theme.surface);
         const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (18.0f, 18.0f);
-        g.setColour (down || highlighted || getToggleState() ? theme.accent : theme.text);
+        g.setColour (! isEnabled() ? theme.secondary : (down || highlighted || getToggleState() ? theme.accent : theme.text));
         if (icon == Icon::star)
         {
             const auto p = star (r);
@@ -60,6 +60,8 @@ public:
     {
         star.onClick = [this]
         {
+            if (presets.current() < 0)
+                return;   // scenes and unsaved sounds are not in the browser
             presets.settings().setFavourite (presets.currentName(), ! presets.settings().isFavourite (presets.currentName()));
             refresh();
         };
@@ -68,7 +70,7 @@ public:
         next.onClick = [this] { presets.step (1); refresh(); };
         ab.onClick = [this] { presets.toggleAB(); refresh(); };
         name.setTooltip (utf8 ("PRESET: abre el navegador con los 48 sonidos de f\xc3\xa1" "brica y los tuyos."));
-        ab.setTooltip (utf8 ("A/B: compara dos versiones de tu sonido. La primera vez, B empieza como una copia de A: cambia algo y alterna para decidir."));
+        ab.setTooltip (utf8 ("A/B: compara dos versiones de tu sonido. La primera vez, B empieza como una copia de A: cambia algo y alterna para decidir. El proyecto guarda la que suena."));
         for (auto* c : std::initializer_list<juce::Component*> { &star, &name, &previous, &next, &ab })
             addAndMakeVisible (c);
         refresh();
@@ -77,7 +79,7 @@ public:
     /** Editor timer: updates only when the name changed elsewhere. */
     void follow()
     {
-        if (presets.currentName() != name.getButtonText())
+        if (presets.currentName() != name.getButtonText() || star.isEnabled() != (presets.current() >= 0) || ab.getButtonText() != (presets.isB() ? "B" : "A"))
             refresh();
     }
 
@@ -85,7 +87,8 @@ public:
     {
         const auto text = presets.currentName();
         name.setButtonText (text);
-        star.setToggleState (presets.settings().isFavourite (text), juce::dontSendNotification);
+        star.setEnabled (presets.current() >= 0);
+        star.setToggleState (star.isEnabled() && presets.settings().isFavourite (text), juce::dontSendNotification);
         ab.setButtonText (presets.isB() ? "B" : "A");
         if (onChange)
             onChange();

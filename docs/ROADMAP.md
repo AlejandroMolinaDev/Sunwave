@@ -5,12 +5,12 @@
 | 1 | Fundaciones: CMake + JUCE + CLAP, MIDI, layouts, CI, docs, Theme.h, UI mínima (Input/Output/Mix, BPM/PPQ, última nota) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
 | 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** CI verde en los 3 sistemas (863162c). Pendiente: verificación del dueño en FL Studio |
 | 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
-| 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | **Implementada.** La pestaña llega con la UI de la F7 |
-| 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | **Implementada.** La pestaña llega con la UI de la F7. Pendiente: aprobación de oído del dueño |
-| 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | **Implementada.** Los controles llegan con la UI de la F7 |
-| 7 | UI final (sección 11), 3 temas, fuente OFL embebida, tooltips completos | Pendiente |
-| 8 | 48 presets + navegador + guías (`GUIA_USUARIO_es.md`, `COMO_FUNCIONA.md`) | Pendiente |
-| 9 | Rendimiento, `DAW_MATRIX.md`, empaquetado/instaladores | Pendiente |
+| 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | **Implementada.** CI verde en los 3 sistemas (61d4626). Pendiente: verificación del dueño |
+| 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | **Implementada.** CI verde (61d4626). Pendiente: aprobación de oído del dueño |
+| 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | **Implementada.** CI verde (61d4626). Pendiente: verificación del dueño |
+| 7 | UI final (sección 11), 3 temas, fuente OFL embebida, tooltips completos | **Implementada.** Pendiente: revisión visual del dueño en FL al 100 y 150 % |
+| 8 | 48 presets + navegador + guías (`GUIA_USUARIO_es.md`, `COMO_FUNCIONA.md`) | **Implementada.** Pendiente: comprobar que todo persiste al reabrir el `.flp` |
+| 9 | Rendimiento, `DAW_MATRIX.md`, empaquetado | **Implementada.** Objetivos de CPU cumplidos. Pendiente: confirmación en FL Studio (Windows y Mac) |
 
 ## Fase 1: qué hay
 - Plugin VST3, AU (`aumf`), CLAP y Standalone. Acepta MIDI. Layouts mono→mono, mono→estéreo
@@ -100,8 +100,23 @@
   proyectos que conservan sus ediciones, SEA (nivel, sincronía, ducking, determinismo).
 - **CPU:** escenas entre 2.5 y 4.6 %, todo encendido 6.6 % de un núcleo.
 
-## Notas para fases siguientes
-- F9: Beach Day (4.6 %) y Cumbia Haze (4.1 %) pasan un poco del 4 % de escena típica.
-- F9: evaluar ADAA2 o 8× para Warm y Fold a drive alto (D-024), un limitador con true peak
-  (D-025) y optimizar el `logcosh` de Warm.
-- F7: tema global en el archivo de preferencias (D-002) y la fuente OFL (D-014).
+- **Revisión de cierre:** 0 bloqueantes, 3 importantes y 5 menores, corregidos o documentados
+  (D-033, D-034).
+
+## Fase 7: qué hay
+- Ventana final con 8 pestañas, visores de WAVE y TIDE, 3 temas, fuente embebida, pie contextual y
+  menú de clic derecho (escribir valor, bloquear, MIDI Learn).
+- **Tests:** solapes, tooltips y conexión de cada parámetro en todas las páginas y temas.
+
+## Fase 8: qué hay
+- 48 presets con descripción, navegador, favoritos, A/B, bloqueos, importar y exportar.
+- Guía de usuario con recetas y guía teórica con diagramas.
+- **Tests:** los 48 renderizan sin clip, y todo lo nuevo sobrevive a guardar y abrir el proyecto.
+
+## Fase 9: qué hay
+- Sobremuestreo vectorizado, idéntico bit a bit. Tabla de CPU en D-036.
+- `DAW_MATRIX.md` y un paquete por sistema con todos los formatos.
+
+## Lo que falta
+- Probar en FL Studio (Windows y Mac): ver `TESTING_FL.md`.
+- Decidir si se publica una variante `aufx` para Logic (ver `DAW_MATRIX.md`).

@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "params/ParamIDs.h"
 #include "ui/SunwaveLookAndFeel.h"
+#include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
 #include "ui/components/OversamplingSelector.h"
 #include "ui/components/Text.h"
@@ -25,6 +26,7 @@ public:
                  utf8 ("WAVE: enciende o apaga el saturador (apagado no gasta CPU). Act\xc3\xadvalo para dar cuerpo y brillo a plucks, leads y bajos de reggaet\xc3\xb3n o tropical house.")),
           autoGain (p.getState(), params::id::waveAutoGain, "AUTO-GAIN",
                     utf8 ("AUTO-GAIN: compensa el volumen que a\xc3\xb1" "ade el saturador. D\xc3\xa9jalo activo para comparar el sonido sin enga\xc3\xb1" "arte; ap\xc3\xa1galo si quieres que el drive tambi\xc3\xa9n empuje el nivel en el drop.")),
+          curve (p.getState(), params::id::waveCurve),
           oversampling (p),
           scope (p),
           drive (p.getState(), params::id::waveDrive, "Drive",
@@ -39,11 +41,7 @@ public:
                utf8 ("WAVE MIX: mezcla entre la se\xc3\xb1" "al limpia y la saturada. B\xc3\xa1jalo para saturaci\xc3\xb3n en paralelo: conserva el golpe del pluck o del 808 y suma color debajo."))
     {
         const auto curveTip = utf8 ("CURVE: Warm (c\xc3\xa1lida, para plucks y voces), Round (suave, para bajos), Fold (agresiva, para leads de perreo), Glass (arm\xc3\xb3nicos de campana para el brillo tropical).");
-        if (auto* choice = p.getState().getParameter (params::id::waveCurve))
-            curve.addItemList (choice->getAllValueStrings(), 1);
         curve.setTooltip (curveTip);
-        curveAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
-            p.getState(), params::id::waveCurve, curve);
         scope.setTooltip (utf8 ("VISOR: a la izquierda la curva; a la derecha un ciclo de tu se\xc3\xb1" "al antes (IN) y despu\xc3\xa9s (OUT). \xc3\x9asalo para ver cu\xc3\xa1nto deforma el DRIVE tu pluck o bajo antes de decidir."));
 
         for (auto* c : std::initializer_list<juce::Component*> { &power, &curve, &oversampling, &autoGain, &scope,
@@ -93,8 +91,7 @@ public:
 
 private:
     FlatToggle power, autoGain;
-    juce::ComboBox curve;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> curveAttachment;
+    ParamComboBox curve;
     OversamplingSelector oversampling;
     WaveScope scope;
     ValueKnob drive, symmetry, tone, morph, mix;

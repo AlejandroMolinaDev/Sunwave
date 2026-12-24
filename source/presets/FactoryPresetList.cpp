@@ -86,7 +86,7 @@ const std::vector<Category>& factoryPresets()
                 { id::shoreSpace, 2 }, { id::shoreDecay, 2.6f }, { id::shoreMix, 34 }, { id::seaOn, 1 },
                 { id::seaLevel, -36 }, { id::seaBalance, 60 }, { id::seaDistance, 70 }, { id::toneOn, 1 },
                 { id::toneSunlight, -2.5f }, { id::toneAir, 0 }, { id::source, 1 } } },
-            { "Coral Clav", "Teclas con mordida que pulsa en corcheas, para guarachas y afro.",
+            { "Coral Keys", "Teclas con mordida que pulsa en corcheas, para guarachas y afro.",
               { { id::waveOn, 1 }, { id::waveCurve, 2 }, { id::waveDrive, 8 }, { id::waveMix, 55 }, { id::tideOn, 1 },
                 { id::tideShape, 0 }, { id::tideRate, 2 }, { id::tideVolume, 35 }, { id::tideSwing, 12 }, { id::echoOn, 1 },
                 { id::echoMix, 15 }, { id::echoTime, 1 }, { id::echoFeedback, 20 }, { id::shoreOn, 1 },

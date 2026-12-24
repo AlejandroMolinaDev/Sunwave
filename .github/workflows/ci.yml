@@ -153,6 +153,13 @@ jobs:
         if: runner.os != 'Linux'
         run: tools/ci/package.sh "${{ matrix.name }}" "$ARTEFACTS"
 
+      - name: Upload the complete package (all formats and the guide)
+        if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunwave-${{ matrix.name }}
+          path: dist/Sunwave-${{ matrix.name }}
+
       - name: Upload VST3
         if: runner.os != 'Linux'
         uses: actions/upload-artifact@v4
@@ -186,8 +193,18 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Sunwave-renders
-          path: build/renders
-          retention-days: 14
+          path: |
+            build/renders
+            !build/renders/phase8
+          retention-days: 7
+
+      - name: Upload preset renders
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunwave-renders-presets
+          path: build/renders/phase8
+          retention-days: 7
 
       - name: Upload validator logs
         if: always()

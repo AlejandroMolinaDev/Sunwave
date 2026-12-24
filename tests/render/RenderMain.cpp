@@ -49,12 +49,18 @@ namespace
         std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
         if (stream == nullptr)
             return false;
-        juce::WavAudioFormat wav;
+        // The preset collection is long: FLAC (16 bits) keeps its download small.
+        const bool flac = file.hasFileExtension ("flac");
+        std::unique_ptr<juce::AudioFormat> format;
+        if (flac)
+            format = std::make_unique<juce::FlacAudioFormat>();
+        else
+            format = std::make_unique<juce::WavAudioFormat>();
         auto options = juce::AudioFormatWriterOptions{}
                            .withSampleRate (sr)
                            .withNumChannels (buffer.getNumChannels())
-                           .withBitsPerSample (24);
-        auto writer = wav.createWriterFor (stream, options);
+                           .withBitsPerSample (flac ? 16 : 24);
+        auto writer = format->createWriterFor (stream, options);
         if (writer == nullptr)
             return false;
         return writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
@@ -294,6 +300,35 @@ int main (int argc, char* argv[])
         nothing.clear();
         const auto out = render (nothing, sampleRate, [] (SunwaveAudioProcessor& p) { setParam (p, id::seaOn, 1); setParam (p, id::seaLevel, -16); });
         failures += writeWav (outDir.getChildFile ("phase6/sea_alone.wav"), out, sampleRate) ? 0 : 1;
+    }
+
+    // ---- Phase 8: every factory preset on the source it is meant for ----
+    {
+        const char* const sources[] { "pluck", "keys", "pad", "lead", "chords", "pad" };   // one per category
+        size_t category = 0;
+        int number = 0;
+        for (const auto& group : presets::factoryPresets())
+        {
+            for (const auto& preset : group.presets)
+            {
+                ++number;
+                for (const auto& [name, input] : inputs)
+                {
+                    if (name != sources[category])
+                        continue;
+                    const auto out = render (input, sampleRate, [&preset] (SunwaveAudioProcessor& p)
+                    {
+                        setParam (p, id::islandKey, 6);
+                        presets::apply (p.getState(), preset, p.getLocks());
+                    });
+                    const float peak = out.getMagnitude (0, out.getNumSamples());
+                    const auto file = "phase8/" + juce::String (number).paddedLeft ('0', 2) + "_" + juce::String (preset.name).replaceCharacter (' ', '_').toLowerCase() + ".flac";
+                    failures += writeWav (outDir.getChildFile (file), out, sampleRate) && peak > 0.01f && peak <= 1.0f ? 0 : 1;
+                    std::cout << file << ": peak " << juce::Decibels::gainToDecibels (peak) << " dBFS\n";
+                }
+            }
+            ++category;
+        }
     }
 
     std::cout << (failures == 0 ? "renders OK" : "renders FAILED") << " -> " << outDir.getFullPathName() << "\n";

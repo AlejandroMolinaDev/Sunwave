@@ -475,9 +475,11 @@ subía hasta 18 dB al apagarlo), descuadraba el envío a SHORE y cortaba la cola
   contra los 24 perfiles mayores y menores) corre en el hilo de mensajes. Solo distingue mayor y
   menor; los modos y pentatónicas se eligen a mano.
 - **Correcciones de la revisión:**
-  - Los ataques se comparan con la envolvente de 12 ms antes, no con un promedio: con la
-    sensibilidad por defecto se perdían casi todas las semicorcheas repetidas. Ahora entran
-    22 o más de 24 entre 95 y 130 BPM.
+  - Los ataques se comparan con el **máximo** de la envolvente de hace 8 a 30 ms. Contra un
+    promedio se perdían las semicorcheas repetidas; contra un solo valor de 12 ms antes, el
+    batido de un acorde sostenido contaba como golpe (hasta 98 en 10 s). Entran 22 o más de 24
+    semicorcheas entre 95 y 130 BPM. Límite: notas largas que se pisan casi enteras no golpean
+    todas; se compensa con Sensitivity.
   - El golpe va a las voces abiertas en ese instante, a fuerza completa. Antes de reconocer la
     primera nota espera (una sola vez) para no tocar un acorde ajeno.
   - Las teclas se siguen en todos los modos: al pasar a MIDI suenan las que ya estaban abajo.
@@ -496,6 +498,8 @@ subía hasta 18 dB al apagarlo), descuadraba el envío a SHORE y cortaba la cola
   wow, SHORE hasta 1.6 veces más larga y más amortiguada, BREEZE a mitad de velocidad y más
   profundo. Glass pasa a Warm en el 50 %. Actúa aunque TONE esté apagado. El centroide baja en
   cada paso de 20 % en 3 escenas con pluck y acordes.
+  Como el tilt sube los graves tanto como baja los agudos, lleva una compensación de −6.5 dB: el
+  volumen cambia menos de 2 dB.
 - **Una sola curva de macros** para todas las escenas. El SPEC habla de curvas por escena: cada
   escena fija la posición de SUMMER y SUNSET, y así las macros se comportan siempre igual.
 - **SOURCE** (los valores visibles no cambian):
@@ -507,7 +511,7 @@ subía hasta 18 dB al apagarlo), descuadraba el envío a SHORE y cortaba la cola
   | Pad | ISLAND también simpático, Spread ×1.3, TIDE el doble de lento, reverb ×1.4 |
   | Lead | Ducking +5 dB (ECHO) y +4 dB (SHORE), BREEZE ×0.6 |
   | Guitar | Pasa-altos a 75 Hz, Fold y Glass suenan como Warm, Clean suena como Tape |
-  | Vocal | Fold y Glass suenan como Warm, Follow suena como Key, de-esser en TONE (−10 dB máx.) |
+  | Vocal | Fold y Glass suenan como Warm, Follow suena como Key, de-esser (−10 dB máx.), aunque TONE esté apagado |
 
 - **Escenas y presets** no tocan lo que es de la canción: INPUT, OUTPUT, KEY, SCALE y LIMITER,
   ni los parámetros bloqueados. Abrir un proyecto no vuelve a aplicar su escena.
@@ -515,3 +519,58 @@ subía hasta 18 dB al apagarlo), descuadraba el envío a SHORE y cortaba la cola
   punto de la canción suena siempre igual.
 - **BREEZE** calcula sus LFO cada 16 muestras e interpola: de 1.4 % a 1.0 % de CPU, con los
   mismos tests de zumbido y afinación.
+- **Proyectos anteriores a la F6** se abren con SOURCE en Pluck (no hay perfil neutro): ECHO e
+  ISLAND suben un 15 % y el pre-delay 12 ms.
+- **Play y saltos** con SEA sonando: el mar se desliza al nuevo punto en unos 50 ms.
+
+## D-035 — Ventana final, presets y MIDI Learn · F7 y F8 · aceptada
+- **Base de 1008×560** (1.8:1), de 75 a 200 %. Todo se dibuja con vectores y una sola
+  transformación, así que es nítido a cualquier escala.
+- **Fuente:** Nunito (SIL OFL), Regular y Bold, embebida. No tiene estrellas ni flechas: se
+  dibujan como formas.
+- **Tema y favoritos** son preferencias globales, en un archivo aparte del proyecto. La escala de
+  la ventana sigue en el proyecto (D-002).
+- **El menú de presets es un navegador** en la columna derecha, no una ventana emergente: varios
+  DAW tratan mal las ventanas extra de un plugin.
+- **Escena o preset, nunca los dos:** cargar un preset pone SCENE en None, y aplicar una escena
+  cambia el nombre del preset.
+- **Qué guarda un preset de usuario:** todo menos INPUT, OUTPUT, KEY, SCALE, LIMITER y SCENE. Los
+  archivos `.sunwave` son XML con versión. Borrar un preset lo manda a la papelera.
+- **A/B** compara sonidos completos, escena incluida. El proyecto guarda solo el que suena.
+- **Identidad del preset:** origen (fábrica, usuario o escena) y nombre, porque un archivo del
+  usuario puede llamarse igual que uno de fábrica. Guardar y cargar proyectos puede ocurrir en
+  otro hilo: el nombre pasa por un buzón con mutex, y la lista solo la toca el hilo de mensajes.
+- **La carpeta de presets** se lee al abrir la ventana, no al escanear el plugin.
+- **Revisión de cierre:** 1 bloqueante (abrir un proyecto con la ventana abierta reaplicaba la
+  escena sobre los ajustes), 4 importantes y 12 menores, todos corregidos o documentados.
+- **Bloqueos y MIDI Learn** se guardan en el proyecto. El hilo de audio solo anota el valor de cada
+  controlador en atómicos; el hilo de mensajes mueve el parámetro a 30 Hz. Sirve para tocar, no para
+  automatización exacta a la muestra.
+- **Comprobación automática de la ventana** en los 3 temas: ningún control se solapa, se sale o
+  carece de tooltip, y todos los parámetros cambian algo visible.
+- **Nombres:** se evitó el ejemplo del SPEC §9 que lleva una marca de piano; el preset es "Cabana
+  Electric".
+
+## D-036 — Rendimiento y cuestiones de audio abiertas · F9 · aceptada
+- **Sobremuestreo propio** (`core/dsp/FirOversampler.h`): los mismos filtros que JUCE, aplicados
+  coeficiente a coeficiente sobre 32 muestras. La salida es idéntica bit a bit (test y volcado de 14
+  escenarios) y WAVE a 4× cuesta entre un 36 y un 52 % menos.
+- **CPU** (48 kHz, buffer 128, un núcleo Xeon a 2.3 GHz):
+
+  | Caso | Antes | Ahora | Objetivo |
+  |---|---|---|---|
+  | Escena más pesada (Beach Day) | 4.6 % | 3.9 % | < 4 % |
+  | Resto de escenas | 2.5–4.0 % | 2.4–3.3 % | < 4 % |
+  | Todo encendido, WAVE 4× | 6.9 % | 5.7 % | < 8 % |
+
+- **8× y ADAA2 para Warm y Fold: descartados.** La latencia natural a 4× ya ocupa las 60 muestras
+  constantes (D-026), así que 8× obligaría a cambiar la latencia de todos los proyectos y casi
+  duplicaría el costo de WAVE. El aliasing alto aparece solo con drive cerca de +24 dB sobre notas
+  muy agudas (D-024). No se implementó un prototipo: es una decisión por costo, no por medición.
+- **Limitador de pico real: descartado.** Medido con una simulación de la curva: hasta +0.9 dBTP con
+  sierras y acordes; con ruido blanco o tonos de 12 kHz, de +2.4 a +4.9 dBTP. Evitarlo exige
+  lookahead (más latencia), y dentro de un mixer en coma flotante no recorta. El limitador del
+  máster se encarga.
+- **Paquetes:** un zip por sistema con todos los formatos, el LEEME y la guía. Sin instaladores: eran
+  opcionales, y sin certificado de firma Windows y macOS mostrarían avisos igualmente.
+- **Versión 0.9.0.** Pasa a 1.0 cuando el dueño confirme que funciona en FL Studio.

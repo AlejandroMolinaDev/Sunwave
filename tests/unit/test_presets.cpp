@@ -7,7 +7,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <atomic>
 #include <set>
+#include <thread>
 
 using namespace sunwave;
 using namespace sunwave::test;
@@ -202,4 +204,119 @@ TEST_CASE ("MIDI Learn: the next controller moves the parameter, and the project
     other.proc->clearMidiLearn (id::summer);
     send (other, 21, 0);
     CHECK_THAT (summer (other), WithinAbs (100.0, 0.01));
+}
+
+TEST_CASE ("Previous and next skip broken files and tell equal names apart", "[presets]")
+{
+    Rig r;
+    const auto folder = r.manager.folder();
+    folder.createDirectory();
+    folder.getChildFile ("A broken.sunwave").replaceWithText ("<SunwavePreset version=\"99\"/>");
+    REQUIRE (r.manager.save ("Zeta 1.2").wasOk());
+
+    // A file with the name of a factory preset gets a name of its own.
+    REQUIRE (r.manager.load (16));
+    const auto factoryName = r.manager.currentName();
+    const auto copy = r.folder.getChildFile (factoryName + ".sunwave");
+    REQUIRE (r.manager.exportTo (copy).wasOk());
+    REQUIRE (r.manager.importFile (copy).wasOk());
+    CHECK (r.manager.currentName() == factoryName + " (2)");
+
+    // One put in the folder by hand keeps it: the factory one is still told apart.
+    copy.copyFileTo (folder.getChildFile (copy.getFileName()));
+    r.manager.rescan();
+    REQUIRE (r.manager.load (16));
+    r.manager.rescan();
+    CHECK (r.manager.current() == 16);
+
+    std::set<int> visited;
+    const int total = static_cast<int> (r.manager.entries().size());
+    REQUIRE (total == 52);
+    for (int i = 0; i < total; ++i)
+    {
+        r.manager.step (1);
+        r.manager.rescan();   // the open browser does this at every step
+        visited.insert (r.manager.current());
+    }
+    CHECK (static_cast<int> (visited.size()) == total - 1);   // all but the broken one
+    CHECK (visited.count (-1) == 0);
+
+    // The extension is appended: names with a dot survive, nothing else is overwritten.
+    const auto dotted = r.folder.getChildFile ("Verano 1.2");
+    REQUIRE (r.manager.exportTo (dotted).wasOk());
+    CHECK (r.folder.getChildFile ("Verano 1.2.sunwave").existsAsFile());
+    CHECK (r.manager.exportTo (dotted).failed());
+}
+
+TEST_CASE ("A/B brings the scene back and ends with the project", "[presets][scenes][state]")
+{
+    TestHost host;
+    auto& manager = host.proc->getPresets();
+    auto value = [&host] (const char* pid) { return host.proc->getState().getRawParameterValue (pid)->load(); };
+    host.proc->applyScene (1);
+    host.setParam (id::echoFeedback, 77.0f);
+    manager.toggleAB();                   // B
+    host.proc->applyScene (3);
+    manager.toggleAB();                   // A again
+    CHECK (value (id::scene) == 1.0f);
+    CHECK (manager.currentName() == "Beach Day");
+    host.proc->applyPendingChanges();     // the scene is current, not to be applied over the edit
+    CHECK_THAT (value (id::echoFeedback), WithinAbs (77.0, 0.05));
+
+    juce::MemoryBlock state;
+    host.proc->getStateInformation (state);
+    host.setParam (id::inputGain, -9.0f);
+    manager.toggleAB();
+    host.proc->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK_FALSE (manager.isB());
+    CHECK (manager.currentName() == "Beach Day");
+    manager.toggleAB();                   // starts again as a copy
+    CHECK_THAT (value (id::echoFeedback), WithinAbs (77.0, 0.05));
+    CHECK_THAT (value (id::inputGain), WithinAbs (0.0, 0.01));
+}
+
+TEST_CASE ("Projects can be saved and loaded on another thread while the window works", "[presets][state][threads]")
+{
+    Rig r;
+    auto& manager = r.host.proc->getPresets();
+    juce::MemoryBlock first;
+    r.host.proc->getStateInformation (first);
+    std::atomic<bool> stop { false };
+    std::thread other ([&]
+    {
+        while (! stop.load())
+        {
+            juce::MemoryBlock block;
+            r.host.proc->getStateInformation (block);
+            manager.restoreFromProject (manager.savedSelection());
+        }
+    });
+    for (int i = 0; i < 400; ++i)
+    {
+        manager.step (1);
+        juce::ignoreUnused (manager.currentName(), manager.currentDescription(), manager.isB());
+        if (i % 40 == 0)
+            manager.rescan();
+    }
+    stop.store (true);
+    other.join();
+    CHECK (manager.current() >= 0);
+}
+
+TEST_CASE ("Typed values understand their units", "[presets][ui]")
+{
+    TestHost host;
+    auto typed = [&host] (const char* pid, const char* text)
+    {
+        auto* p = host.proc->getState().getParameter (pid);
+        return p->convertFrom0to1 (p->getValueForText (text));
+    };
+    CHECK_THAT (typed (id::shoreDecay, "850 ms"), WithinAbs (0.85, 0.011));
+    CHECK_THAT (typed (id::shoreDecay, "2,4"), WithinAbs (2.4, 0.011));
+    CHECK_THAT (typed (id::echoTimeMs, "0.5 s"), WithinAbs (500.0, 0.2));
+    CHECK_THAT (typed (id::echoTimeMs, "120"), WithinAbs (120.0, 0.2));
+    CHECK_THAT (typed (id::waveTone, "9.2"), WithinAbs (9200.0, 2.0));
+    CHECK_THAT (typed (id::waveTone, "9.2 kHz"), WithinAbs (9200.0, 2.0));
+    CHECK_THAT (typed (id::tideCutoff, "850"), WithinAbs (850.0, 2.0));
+    CHECK_THAT (typed (id::tideCutoff, "50 Hz"), WithinAbs (50.0, 1.0));
 }

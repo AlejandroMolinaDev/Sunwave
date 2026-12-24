@@ -56,7 +56,7 @@ private:
  * One parameter: label on top (small capitals, with a mark when locked), the control, and the
  * value with units below, which turns into a text field for "Escribir valor".
  */
-class ValueControl : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+class ValueControl : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     ValueControl (juce::AudioProcessorValueTreeState& treeState, const juce::String& parameterId, const juce::String& label,
@@ -87,13 +87,10 @@ public:
         g.setFont (laf.getFonts().smallBold);
         g.setColour (learning ? theme.accent : theme.secondary);
         g.drawText (learning ? juce::String ("MIDI...") : caption, labelArea, juce::Justification::centred, false);
-        if (processor.getLocks().contains (paramId))   // a small padlock beside the label
+        if (! learning)   // a small padlock beside the label
         {
             const float w = juce::GlyphArrangement::getStringWidth (laf.getFonts().smallBold, caption);
-            const auto body = juce::Rectangle<float> (7.0f, 5.0f).withCentre ({ static_cast<float> (labelArea.getCentreX()) - 0.5f * w - 8.0f, static_cast<float> (labelArea.getCentreY()) + 1.5f });
-            g.setColour (theme.accent);
-            g.fillRect (body);
-            g.drawEllipse (body.withSizeKeepingCentre (4.0f, 6.0f).translated (0.0f, -3.0f), 1.0f);
+            drawControlMark (g, state, paramId, { static_cast<float> (labelArea.getCentreX()) - 0.5f * w - 12.0f, static_cast<float> (labelArea.getCentreY()) - 6.0f }, laf, theme.accent);
         }
         g.setColour (theme.text);
         g.setFont (laf.getFonts().mediumBold);
@@ -118,9 +115,9 @@ public:
         editor = std::make_unique<juce::TextEditor>();
         editor->setFont (static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getFonts().mediumBold);
         editor->setJustification (juce::Justification::centred);
-        editor->setText (slider.getTextFromValue (slider.getValue()), false);
         editor->setBounds (valueArea);
-        addAndMakeVisible (*editor);
+        addAndMakeVisible (*editor);   // before the text, which takes the colours of its window
+        editor->setText (slider.getTextFromValue (slider.getValue()), false);
         editor->selectAll();
         editor->grabKeyboardFocus();
         editor->onReturnKey = [this] { finishTyping (true); };
@@ -138,7 +135,7 @@ protected:
 private:
     void showMenu()
     {
-        showControlMenu (state, paramId, *this, [this] { typeValue(); }, [this] { repaint(); startTimerHz (10); });
+        showControlMenu (state, paramId, *this, [this] { typeValue(); }, [this] { repaint(); });
     }
 
     void finishTyping (bool accept)
@@ -157,14 +154,6 @@ private:
             if (c != &slider)
                 c->setVisible (false);
         repaint();
-    }
-
-    /** Only while waiting for a MIDI controller. */
-    void timerCallback() override
-    {
-        if (! processorOf (state).isLearning (paramId))
-            stopTimer();
-        repaint (labelArea);
     }
 
     juce::String caption;

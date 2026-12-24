@@ -1,7 +1,7 @@
-SUNWAVE - build de desarrollo para macOS (Universal: Apple Silicon + Intel)
-===========================================================================
+SUNWAVE para macOS (Universal: Apple Silicon + Intel)
+====================================================
 
-1) Abre el .zip que esta junto a este archivo (doble clic) para obtener el plugin.
+1) Abre (doble clic) el .zip del formato que quieras.
 
 2) Copia el plugin a su carpeta:
    - VST3:  Sunwave.vst3       -> ~/Library/Audio/Plug-Ins/VST3/
@@ -16,6 +16,11 @@ SUNWAVE - build de desarrollo para macOS (Universal: Apple Silicon + Intel)
      xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/Sunwave.component
      xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Sunwave.clap
 
-4) Abre FL Studio y vuelve a escanear los plugins.
+4) Abre tu DAW y vuelve a escanear los plugins.
 
-Guia de prueba paso a paso: docs/TESTING_FL.md en el repositorio.
+En Logic Pro, Sunwave aparece como instrumento, en "AU MIDI-controlled Effects",
+y recibe el audio por el Side Chain.
+
+Tus presets estan en Documentos/Sunwave/Presets.
+Guia completa: docs/GUIA_USUARIO_es.md en el repositorio (incluida en el paquete
+Sunwave-macOS).

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/Text.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -14,6 +15,26 @@ namespace sunwave::ui
 inline SunwaveAudioProcessor& processorOf (juce::AudioProcessorValueTreeState& state)
 {
     return static_cast<SunwaveAudioProcessor&> (state.processor);
+}
+
+/** Marks a control: a padlock when locked, "MIDI" while it waits for a controller. `spot` is the
+ *  top left corner of the mark. */
+inline void drawControlMark (juce::Graphics& g, juce::AudioProcessorValueTreeState& state, const juce::String& paramId,
+                             juce::Point<float> spot, const SunwaveLookAndFeel& laf, juce::Colour colour)
+{
+    auto& processor = processorOf (state);
+    g.setColour (colour);
+    if (processor.isLearning (paramId))
+    {
+        g.setFont (laf.getFonts().smallBold);
+        g.drawText ("MIDI", juce::Rectangle<float> (30.0f, 12.0f).withPosition (spot), juce::Justification::centredLeft, false);
+    }
+    else if (processor.getLocks().contains (paramId))
+    {
+        const auto body = juce::Rectangle<float> (7.0f, 5.0f).withPosition (spot.translated (0.0f, 5.0f));
+        g.fillRect (body);
+        g.drawEllipse (body.withSizeKeepingCentre (4.0f, 6.0f).translated (0.0f, -3.0f), 1.0f);
+    }
 }
 
 /** Right-click menu of every control: type a value, default, lock, MIDI Learn. */

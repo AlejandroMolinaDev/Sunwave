@@ -60,11 +60,26 @@ namespace
         return text.retainCharacters ("+-.,0123456789").replaceCharacter (',', '.').getFloatValue();
     }
 
-    /** "20.0 kHz" -> 20000, "850 Hz" -> 850, "9.2k" -> 9200 (round-trips formatHertz). */
-    float parseHertz (const juce::String& text)
+    /** "20.0 kHz" -> 20000, "850 Hz" -> 850, "9.2k" -> 9200 (round-trips formatHertz). A bare
+     *  number too low for the control is read as kHz: "9.2" in a 1-20 kHz control is 9.2 kHz. */
+    std::function<float (const juce::String&)> parseHertz (float lowest, float highest)
     {
-        const float v = parseNumber (text);
-        return text.containsIgnoreCase ("k") ? v * 1000.0f : v;
+        return [lowest, highest] (const juce::String& text)
+        {
+            const float v = parseNumber (text);
+            const bool kilo = text.containsIgnoreCase ("k") || (! text.containsIgnoreCase ("h") && v < lowest && v * 1000.0f >= lowest && v * 1000.0f <= highest);
+            return kilo ? v * 1000.0f : v;
+        };
+    }
+
+    /** Times accept both units, whatever the control's own: "850 ms", "0.85 s", or just the number. */
+    float parseSeconds (const juce::String& text)
+    {
+        return text.containsIgnoreCase ("ms") ? 0.001f * parseNumber (text) : parseNumber (text);
+    }
+    float parseMilliseconds (const juce::String& text)
+    {
+        return text.containsIgnoreCase ("s") && ! text.containsIgnoreCase ("ms") ? 1000.0f * parseNumber (text) : parseNumber (text);
     }
 
     std::unique_ptr<juce::AudioParameterFloat> makeFloat (const char* id, const char* name, int version,
@@ -126,7 +141,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         juce::NormalisableRange<float> toneRange { range::toneMinHz, range::toneMaxHz, 1.0f };
         toneRange.setSkewForCentre (4472.0f);   // geometric centre of 1-20 kHz
         layout.add (makeFloat (id::waveTone, "Wave Tone", versionPhase2, toneRange, range::toneMaxHz, "Hz",
-                               [] (float v) { return formatHertz (v); }, parseHertz));
+                               [] (float v) { return formatHertz (v); }, parseHertz (range::toneMinHz, range::toneMaxHz)));
     }
     layout.add (makeFloat (id::waveMorph, "Wave Morph", versionPhase2,
                            { 0.0f, 100.0f, 0.1f }, 0.0f, "%", [] (float v) { return formatPercent (v); }));
@@ -159,11 +174,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     auto addFloat = [&layout, &version] (const char* pid, const char* name, juce::NormalisableRange<float> r, float def,
                                          const char* label, juce::String (*text) (float))
     {
-        layout.add (makeFloat (pid, name, version, r, def, label, text));
+        const juce::String unit (label);
+        layout.add (makeFloat (pid, name, version, r, def, label, text, unit == "s" ? parseSeconds : unit == "ms" ? parseMilliseconds : parseNumber));
     };
     auto addHertz = [&layout, &version] (const char* pid, const char* name, juce::NormalisableRange<float> r, float def)
     {
-        layout.add (makeFloat (pid, name, version, r, def, "Hz", formatHertz, parseHertz));
+        layout.add (makeFloat (pid, name, version, r, def, "Hz", formatHertz, parseHertz (r.start, r.end)));
     };
     auto addChoice = [&layout, &version] (const char* pid, const char* name, juce::StringArray items, int def)
     {

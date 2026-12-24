@@ -234,3 +234,26 @@ TEST_CASE ("Preset browser in the window: search, click, footer", "[ui][presets]
     CHECK (juce::exactlyEqual (host.proc->getState().getRawParameterValue (params::id::echoMode)->load(), 2.0f));
     host.proc->editorBeingDeleted (editor.get());
 }
+
+TEST_CASE ("Loading a project with the window open keeps the edits made on a scene", "[ui][scenes][state]")
+{
+    test::TestHost host;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (host.proc->createEditorAndMakeActive());
+    auto& sunwaveEditor = dynamic_cast<SunwaveEditor&> (*editor);
+    auto feedback = [&host] { return host.proc->getState().getRawParameterValue (params::id::echoFeedback)->load(); };
+    host.proc->applyScene (1);
+    const float factory = feedback();
+    host.setParam (params::id::echoFeedback, 77.0f);
+    juce::MemoryBlock state;
+    host.proc->getStateInformation (state);
+    host.proc->applyScene (3);
+    host.proc->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    host.proc->applyPendingChanges();
+    CHECK (std::abs (feedback() - 77.0f) < 0.05f);
+
+    // Picking the scene that is already shown brings its original sound back.
+    CHECK (sunwaveEditor.getSceneBox().getBox().getSelectedItemIndex() == 1);
+    sunwaveEditor.getSceneBox().getBox().pick (2);
+    CHECK (std::abs (feedback() - factory) < 0.05f);
+    host.proc->editorBeingDeleted (editor.get());
+}

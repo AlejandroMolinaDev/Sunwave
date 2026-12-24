@@ -132,3 +132,17 @@ la misma con los dos factores (D-004).
 | `sea_distance` | Sea Distance | 0 … 100 | % | 40 | |
 | `sea_width` | Sea Width | 0 … 100 | % | 70 | |
 | `sea_duck` | Sea Duck | 0 … 18 | dB | 6 | |
+
+## En el estado del proyecto, no son parámetros
+
+| Propiedad | Contenido |
+|---|---|
+| `lockedParameters` | IDs bloqueados con clic derecho |
+| `midiMap` | Controlador MIDI asignado a cada parámetro |
+| `preset` | Nombre del preset o la escena que muestra la barra |
+| `appliedScene` | Última escena aplicada: al abrir el proyecto no se vuelve a aplicar |
+| `oversampling` | 2 o 4 |
+
+El tema y los favoritos son preferencias globales, fuera del proyecto. Un preset de usuario guarda
+todos los parámetros menos `input_gain`, `output_gain`, `island_key`, `island_scale`, `limiter_on` y
+`scene`.

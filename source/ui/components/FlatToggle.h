@@ -20,7 +20,7 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu())
-            showControlMenu (state, paramId, *this, {}, {});
+            showControlMenu (state, paramId, *this, {}, [this] { repaint(); });
         else
             juce::ToggleButton::mouseDown (e);
     }
@@ -28,6 +28,13 @@ public:
     {
         if (! e.mods.isPopupMenu())
             juce::ToggleButton::mouseUp (e);
+    }
+
+    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+    {
+        juce::ToggleButton::paintButton (g, highlighted, down);
+        const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
+        drawControlMark (g, state, paramId, { 4.0f, 3.0f }, laf, getToggleState() ? laf.getTheme().background : laf.getTheme().accent);
     }
 
 private:

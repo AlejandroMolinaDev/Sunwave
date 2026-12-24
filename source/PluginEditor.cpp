@@ -4,6 +4,7 @@
 #include "ui/components/Text.h"
 
 #include <cmath>
+#include <utility>
 
 namespace sunwave
 {
@@ -124,6 +125,9 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
     // Read the saved scale first: setResizeLimits() below triggers resized().
     const float savedScale = juce::jlimit (ui::layout::minScale, ui::layout::maxScale, processor.getUiScale());
 
+    p.getPresets().settings().reload();
+    p.getPresets().rescan();
+    presetBar.refresh();
     lookAndFeel.setTheme (ui::themes::byName (p.getPresets().settings().theme()));
     setLookAndFeel (&lookAndFeel);
     tooltipWindow.setLookAndFeel (&lookAndFeel);
@@ -154,8 +158,9 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
     hostInfo.setTooltip (utf8 ("Lo que Sunwave recibe del DAW: tempo, posici\xc3\xb3n, MIDI y audio. Sirve para verificar la sincron\xc3\xad" "a."));
     sync.onClick = [this] { showTab (currentTab == hostTab ? tabBefore : hostTab); };
 
-    // Choosing the scene that is already selected applies it again.
-    scene.getBox().onChange = [this] { processor.applyScene (scene.getBox().getSelectedItemIndex()); };
+    // Picking the scene that is already selected applies it again. (Changes by the host or a project
+    // are not picks: the processor decides whether those are to be applied.)
+    scene.getBox().onPicked = [this] (int index) { processor.applyScene (index); };
 
     for (const auto& t : { ui::themes::sand(), ui::themes::nightSwim(), ui::themes::highContrast() })
         themeBox.addItem (t.name, themeBox.getNumItems() + 1);
@@ -199,6 +204,7 @@ SunwaveEditor::~SunwaveEditor()
 {
     stopTimer();
     processor.getKeyListener().cancel();
+    processor.cancelMidiLearn();
     tooltipWindow.setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
 }
@@ -339,6 +345,9 @@ void SunwaveEditor::timerCallback()
     sync.refresh();
     updatePowerDots();
     refreshVisibleTab();
+    const int marks = 2 * processor.getLocks().version() + (processor.isLearningAny() ? 1 : 0);
+    if (std::exchange (shownMarks, marks) != marks)
+        content.repaint();   // padlocks and MIDI marks
     presetBar.follow();   // scenes, project loads and automation change it from outside
     updateFooter();
 }
@@ -396,7 +405,7 @@ void SunwaveEditor::showMessage (const juce::String& text)
 /** With nothing under the mouse: the description of the preset, or of the scene. */
 juce::String SunwaveEditor::idleText() const
 {
-    const auto& presetManager = processor.getPresets();
+    auto& presetManager = processor.getPresets();
     if (const auto text = presetManager.currentDescription(); text.isNotEmpty())
         return presetManager.currentName() + ": " + text;
     const int index = juce::roundToInt (processor.getState().getRawParameterValue (params::id::scene)->load());

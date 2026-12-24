@@ -7,6 +7,9 @@ por dentro.
 Formatos: VST3 (Windows/macOS), AU (macOS), CLAP (Windows/macOS) y Standalone.
 Proyecto personal y educativo.
 
+- **Guía de usuario:** [`docs/GUIA_USUARIO_es.md`](docs/GUIA_USUARIO_es.md)
+- Cómo funciona por dentro: [`docs/COMO_FUNCIONA.md`](docs/COMO_FUNCIONA.md)
+- Compatibilidad con DAW: [`docs/DAW_MATRIX.md`](docs/DAW_MATRIX.md)
 - Especificación: [`docs/SPEC.md`](docs/SPEC.md)
 - Estado por fases: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 - Decisiones: [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -15,7 +18,8 @@ Proyecto personal y educativo.
 
 ## Descargar builds
 Pestaña **Actions** → último run verde de **CI** → **Artifacts**
-(`Sunwave-Windows-VST3`, `Sunwave-macOS-AU`, `Sunwave-renders`, ...).
+(`Sunwave-Windows` o `Sunwave-macOS`, con todos los formatos y la guía. Los ejemplos de audio están
+en `Sunwave-renders` y `Sunwave-renders-presets`).
 
 ## Compilar
 Requiere CMake ≥ 3.25, Ninja y un compilador C++20 (VS 2022, Xcode o GCC/Clang).

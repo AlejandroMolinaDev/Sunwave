@@ -4,6 +4,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
 #include <mutex>
 #include <set>
 
@@ -31,7 +32,10 @@ public:
             ids.insert (pid);
         else
             ids.erase (pid);
+        ++changes;
     }
+    /** Changes whenever the set may have: the window repaints its padlocks then. */
+    [[nodiscard]] int version() const noexcept { return changes.load(); }
     [[nodiscard]] juce::String toString() const
     {
         const std::lock_guard lock (mutex);
@@ -47,11 +51,13 @@ public:
         for (const auto& pid : juce::StringArray::fromTokens (text, " ", ""))
             if (pid.isNotEmpty())
                 ids.insert (pid);
+        ++changes;
     }
 
 private:
     mutable std::mutex mutex;
     std::set<juce::String> ids;
+    std::atomic<int> changes { 0 };
 };
 
 /**

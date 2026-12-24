@@ -1,5 +1,9 @@
 #include "presets/PresetManager.h"
 
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
 namespace sunwave::presets
 {
 
@@ -65,7 +69,117 @@ PresetManager::PresetManager (juce::AudioProcessorValueTreeState& s, const Param
                       ? juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Sunwave/Presets")
                       : userFolderToUse)
 {
-    rescan();
+    for (const auto& c : factoryPresets())
+        for (const auto& p : c.presets)
+            list.push_back ({ p.name, c.name, juce::String (juce::CharPointer_UTF8 (p.description)), &p, {} });
+}
+
+// ------------------------------------------------------------------ what is selected
+juce::String Selection::toString() const
+{
+    return (kind == Kind::user ? "user:" : kind == Kind::scene ? "scene:" : "") + name;
+}
+
+Selection Selection::fromString (const juce::String& text)
+{
+    Selection s;
+    s.kind = text.startsWith ("user:") ? Kind::user : text.startsWith ("scene:") ? Kind::scene : Kind::factoryOrNone;
+    s.name = s.kind == Kind::factoryOrNone ? text : text.fromFirstOccurrenceOf (":", false, false);
+    if (s.name.isEmpty())
+        s.name = "Init";
+    return s;
+}
+
+void PresetManager::select (Selection s)
+{
+    selection = std::move (s);
+    locate();
+    const std::lock_guard lock (mailbox);
+    if (! projectLoaded)
+        saved = selection.toString();
+}
+
+void PresetManager::locate()
+{
+    currentIndex = -1;
+    if (selection.kind == Selection::Kind::scene)
+        return;
+    for (size_t i = 0; i < list.size(); ++i)
+    {
+        const auto& e = list[i];
+        const bool user = e.factory == nullptr;
+        if (user != (selection.kind == Selection::Kind::user) || e.name != selection.name)
+            continue;
+        if (selection.file == juce::File() || selection.file == e.file)
+        {
+            currentIndex = static_cast<int> (i);
+            return;
+        }
+    }
+}
+
+void PresetManager::takeFromProject()
+{
+    juce::String text;
+    {
+        const std::lock_guard lock (mailbox);
+        if (! std::exchange (projectLoaded, false))
+            return;
+        text = saved;
+    }
+    other.reset();
+    onB = false;
+    select (Selection::fromString (text));
+}
+
+juce::String PresetManager::savedSelection() const
+{
+    const std::lock_guard lock (mailbox);
+    return saved;
+}
+
+void PresetManager::restoreFromProject (const juce::String& text)
+{
+    const std::lock_guard lock (mailbox);
+    saved = text;
+    projectLoaded = true;
+}
+
+int PresetManager::current()
+{
+    takeFromProject();
+    return currentIndex;
+}
+
+juce::String PresetManager::currentName()
+{
+    takeFromProject();
+    return selection.name;
+}
+
+juce::String PresetManager::currentDescription()
+{
+    const int index = current();
+    return index >= 0 ? list[static_cast<size_t> (index)].description : juce::String();
+}
+
+bool PresetManager::isB()
+{
+    takeFromProject();
+    return onB;
+}
+
+void PresetManager::showScene (const juce::String& sceneName)
+{
+    takeFromProject();
+    select ({ sceneName, Selection::Kind::scene, {} });
+}
+
+/** The window shows either a scene or a preset, never one with the sound of the other. */
+void PresetManager::leaveScene()
+{
+    if (auto* scene = state.getParameter ("scene"); scene != nullptr && scene->getValue() > 0.0f)
+        scene->setValueNotifyingHost (0.0f);
 }
 
 juce::StringArray PresetManager::categories()
@@ -79,17 +193,15 @@ juce::StringArray PresetManager::categories()
 
 void PresetManager::rescan()
 {
-    list.clear();
-    for (const auto& c : factoryPresets())
-        for (const auto& p : c.presets)
-            list.push_back ({ p.name, c.name, juce::String (juce::CharPointer_UTF8 (p.description)), &p, {} });
+    takeFromProject();
+    list.erase (std::remove_if (list.begin(), list.end(), [] (const Entry& e) { return e.factory == nullptr; }), list.end());
 
     auto files = userFolder.findChildFiles (juce::File::findFiles, true, juce::String ("*") + extension);
     files.sort();
     for (const auto& f : files)
         if (const auto xml = juce::parseXML (f); xml != nullptr && xml->hasTagName (rootTag))
             list.push_back ({ f.getFileNameWithoutExtension(), userCategory, xml->getStringAttribute ("description"), nullptr, f });
-    restoreName (name);
+    locate();
 }
 
 std::vector<int> PresetManager::find (const juce::String& category, const juce::String& search) const
@@ -110,25 +222,12 @@ std::vector<int> PresetManager::find (const juce::String& category, const juce::
     return found;
 }
 
-void PresetManager::restoreName (const juce::String& savedName)
-{
-    name = savedName;
-    currentIndex = -1;
-    for (size_t i = 0; i < list.size(); ++i)
-        if (list[i].name == name)
-            currentIndex = static_cast<int> (i);
-}
-
-juce::String PresetManager::currentDescription() const
-{
-    return currentIndex >= 0 ? list[static_cast<size_t> (currentIndex)].description : juce::String();
-}
-
 bool PresetManager::load (int index)
 {
+    takeFromProject();
     if (index < 0 || index >= static_cast<int> (list.size()))
         return false;
-    const auto& e = list[static_cast<size_t> (index)];
+    const auto e = list[static_cast<size_t> (index)];
     if (e.factory != nullptr)
     {
         apply (state, *e.factory, locked);
@@ -139,19 +238,17 @@ bool PresetManager::load (int index)
         if (xml == nullptr || applyXml (*xml, false).failed())
             return false;
     }
-    // The window shows either a scene or a preset, never one with the sound of the other.
-    if (auto* scene = state.getParameter ("scene"); scene != nullptr && scene->getValue() > 0.0f)
-        scene->setValueNotifyingHost (0.0f);
-    name = e.name;
-    currentIndex = index;
+    leaveScene();
+    select ({ e.name, e.factory != nullptr ? Selection::Kind::factoryOrNone : Selection::Kind::user, e.file });
     return true;
 }
 
 void PresetManager::step (int direction)
 {
-    const int n = static_cast<int> (list.size());
-    if (n > 0)
-        load (currentIndex < 0 ? (direction > 0 ? 0 : n - 1) : (currentIndex + direction + n) % n);
+    const int n = static_cast<int> (list.size()), from = current();
+    int index = from < 0 ? (direction > 0 ? 0 : n - 1) : (from + direction + n) % n;
+    for (int tries = 0; tries < n && ! load (index); ++tries)
+        index = (index + direction + n) % n;   // a file that cannot be read
 }
 
 std::unique_ptr<juce::XmlElement> PresetManager::capture (const juce::String& presetName) const
@@ -169,18 +266,24 @@ std::unique_ptr<juce::XmlElement> PresetManager::capture (const juce::String& pr
     return xml;
 }
 
-/** `everything`: also what belongs to the song and what is locked (A/B compares whole states). */
-juce::Result PresetManager::applyXml (const juce::XmlElement& xml, bool everything)
+juce::Result PresetManager::check (const juce::XmlElement& xml)
 {
     if (! xml.hasTagName (rootTag))
         return juce::Result::fail (juce::String::fromUTF8 ("El archivo no es un preset de Sunwave."));
     if (xml.getIntAttribute ("version", 0) > fileVersion)
         return juce::Result::fail (juce::String::fromUTF8 ("El preset es de una versi\xc3\xb3n m\xc3\xa1s nueva de Sunwave."));
+    return juce::Result::ok();
+}
 
+/** `everything`: also what belongs to the song and what is locked (A/B compares whole states). */
+juce::Result PresetManager::applyXml (const juce::XmlElement& xml, bool everything)
+{
+    if (const auto result = check (xml); result.failed())
+        return result;
     for (auto* p : state.processor.getParameters())
     {
         auto* param = ranged (p);
-        if (param == nullptr || param->paramID == "scene" || (! everything && (belongsToSong (param->paramID) || locked.contains (param->paramID))))
+        if (param == nullptr || (! everything && (belongsToSong (param->paramID) || locked.contains (param->paramID))))
             continue;
         // Parameters newer than the file go to their default: old presets keep sounding the same.
         float value = param->getDefaultValue();
@@ -200,21 +303,32 @@ juce::Result PresetManager::applyXml (const juce::XmlElement& xml, bool everythi
     return juce::Result::ok();
 }
 
+bool PresetManager::isFactoryName (const juce::String& presetName) const
+{
+    return std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return e.factory != nullptr && e.name.equalsIgnoreCase (presetName); });
+}
+
+bool PresetManager::exists (const juce::String& presetName) const
+{
+    const auto fileName = fileNameFor (presetName);
+    return fileName.isNotEmpty() && userFolder.getChildFile (fileName + extension).existsAsFile();
+}
+
 juce::Result PresetManager::save (const juce::String& presetName)
 {
     const auto fileName = fileNameFor (presetName);
     if (fileName.isEmpty())
         return juce::Result::fail (juce::String::fromUTF8 ("Escribe un nombre para el preset."));
-    for (const auto& e : list)
-        if (e.factory != nullptr && e.name.equalsIgnoreCase (fileName))
-            return juce::Result::fail (juce::String::fromUTF8 ("Ese nombre es de un preset de f\xc3\xa1" "brica: elige otro."));
+    if (isFactoryName (fileName))
+        return juce::Result::fail (juce::String::fromUTF8 ("Ese nombre es de un preset de f\xc3\xa1" "brica: elige otro."));
     if (const auto made = userFolder.createDirectory(); made.failed())
         return made;
     const auto target = userFolder.getChildFile (fileName + extension);
     if (! capture (fileName)->writeTo (target))
         return juce::Result::fail (juce::String::fromUTF8 ("No se pudo escribir en ") + target.getFullPathName());
-    name = fileName;
+    leaveScene();
     rescan();
+    select ({ fileName, Selection::Kind::user, target });
     return juce::Result::ok();
 }
 
@@ -223,26 +337,40 @@ juce::Result PresetManager::importFile (const juce::File& source)
     const auto xml = juce::parseXML (source);
     if (xml == nullptr)
         return juce::Result::fail (juce::String::fromUTF8 ("El archivo no es un preset de Sunwave."));
-    const auto before = capture ({});
-    if (const auto result = applyXml (*xml, false); result.failed())
+    if (const auto result = check (*xml); result.failed())
         return result;
     if (const auto made = userFolder.createDirectory(); made.failed())
         return made;
     auto target = userFolder.getChildFile (source.getFileNameWithoutExtension() + extension);
     if (source != target)
     {
-        target = target.getNonexistentSibling();   // never replaces one of the user's presets
+        // Never replaces one of the user's presets nor takes the name of a factory one.
+        const auto name = source.getFileNameWithoutExtension();
+        for (int number = 2; target.exists() || isFactoryName (target.getFileNameWithoutExtension()); ++number)
+            target = userFolder.getChildFile (name + " (" + juce::String (number) + ")" + extension);
         if (! source.copyFileTo (target))
             return juce::Result::fail (juce::String::fromUTF8 ("No se pudo copiar a ") + target.getFullPathName());
     }
-    name = target.getFileNameWithoutExtension();
+    if (const auto result = applyXml (*xml, false); result.failed())
+        return result;
+    leaveScene();
     rescan();
+    select ({ target.getFileNameWithoutExtension(), Selection::Kind::user, target });
     return juce::Result::ok();
 }
 
-juce::Result PresetManager::exportTo (const juce::File& target) const
+juce::Result PresetManager::exportTo (const juce::File& chosen) const
 {
-    return capture (target.getFileNameWithoutExtension())->writeTo (target.withFileExtension (extension))
+    // Appended, not replaced: "Verano 1.2" keeps its name. The file dialog only asked about the
+    // name as it was typed, so an existing file is not overwritten behind the user's back.
+    auto target = chosen;
+    if (! chosen.hasFileExtension (extension))
+    {
+        target = chosen.getSiblingFile (chosen.getFileName() + extension);
+        if (target.exists())
+            return juce::Result::fail (juce::String::fromUTF8 ("Ya existe: ") + target.getFileName());
+    }
+    return capture (target.getFileNameWithoutExtension())->writeTo (target)
                ? juce::Result::ok()
                : juce::Result::fail (juce::String::fromUTF8 ("No se pudo escribir en ") + target.getFullPathName());
 }
@@ -260,22 +388,19 @@ juce::Result PresetManager::remove (int index)
 
 void PresetManager::toggleAB()
 {
-    auto now = capture (name);
-    const auto nowName = name;
+    takeFromProject();
+    auto now = capture (selection.name);
+    const auto nowSelected = selection;
     if (other != nullptr)   // the first time, B starts as a copy of A
     {
         applyXml (*other, true);
-        restoreName (otherName);
+        if (auto* scene = state.getParameter ("scene"); scene != nullptr && onSceneRestored)
+            onSceneRestored (juce::roundToInt (scene->convertFrom0to1 (scene->getValue())));
+        select (otherSelection);
     }
     other = std::move (now);
-    otherName = nowName;
+    otherSelection = nowSelected;
     onB = ! onB;
-}
-
-void PresetManager::copyToOther()
-{
-    other = capture (name);
-    otherName = name;
 }
 
 } // namespace sunwave::presets

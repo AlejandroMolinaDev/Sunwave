@@ -132,6 +132,7 @@ public:
     void cancelMidiLearn() noexcept { learning.store (-1); }
     void clearMidiLearn (const juce::String& parameterId);
     [[nodiscard]] bool isLearning (const juce::String& parameterId) const;
+    [[nodiscard]] bool isLearningAny() const noexcept { return learning.load() >= 0; }
     [[nodiscard]] int controllerFor (const juce::String& parameterId) const;   // -1 = none
     /** Applies pending controllers and scenes (what the timer does). */
     void applyPendingChanges();

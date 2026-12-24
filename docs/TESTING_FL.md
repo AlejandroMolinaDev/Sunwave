@@ -1,5 +1,11 @@
 # Pruebas manuales en FL Studio
 
+**¿Poco tiempo?** Haz solo la [prueba rápida](#prueba-rápida-15-minutos) del final: cubre lo que
+ningún test automático puede comprobar.
+
+> La ventana final cambió algunos lugares: el panel del host se abre pulsando **SYNC**, y TONE y
+> WIDTH están juntos en la pestaña **TONE**.
+
 Checklist del dueño. Cada fase añade su sección. Marca `[x]` lo que funcione y anota
 cualquier problema (con la versión de FL y el sistema).
 
@@ -11,8 +17,8 @@ cualquier problema (con la versión de FL y el sistema).
 1. En GitHub abre el repo → pestaña **Actions** → el último run verde de **CI** en la rama
    `claude/new-session-drnxte`.
 2. Abajo, en **Artifacts**, descarga:
-   - Windows: `Sunwave-Windows-VST3` y `Sunwave-Windows-CLAP`
-   - Mac: `Sunwave-macOS-VST3`, `Sunwave-macOS-CLAP` y `Sunwave-macOS-AU`
+   - Windows: `Sunwave-Windows` (todos los formatos y la guía)
+   - Mac: `Sunwave-macOS`
 3. Descomprime y copia los plugins a sus carpetas:
    - Windows: `Sunwave.vst3` va en `C:\Program Files\Common Files\VST3\` y
      `Sunwave.clap` en `C:\Program Files\Common Files\CLAP\`.
@@ -149,3 +155,64 @@ Los ejemplos ya renderizados están en `Sunwave-renders`, carpeta `phase3/`.
 
 ### 3. Persistencia
 - [ ] Un `.flp` guardado con la Fase 2 abre igual, con BREEZE y TIDE apagados.
+
+---
+
+## Fase 4: ECHO y SHORE
+- [ ] ECHO en 1/8D sobre un pluck: las repeticiones caen a tiempo, también tras un loop o un salto.
+- [ ] Cambia el tempo mientras suena: el eco se adapta sin clicks.
+- [ ] Apaga ECHO y SHORE con la cola sonando: termina sola, sin corte.
+- [ ] Dub con Feedback al 95 % durante un minuto: no se descontrola.
+- [ ] Con **Smart disable** activo en FL, la cola no se corta al parar.
+- [ ] Exporta con **Leave remainder**: la cola llega entera al final del WAV.
+- [ ] Recorre los 4 lugares de SHORE: se distinguen claramente.
+
+## Fase 5: ISLAND
+- [ ] Un pluck real con Steel y Follow: el tambor toca la misma melodía y afina.
+- [ ] Recorre Steel, Marimba, Kalimba y Bamboo. ¿Suenan a lo que dicen? (Aprobación de oído.)
+- [ ] Acordes con NOTES FROM en Key: nada suena fuera de la tonalidad.
+- [ ] **LISTEN** sobre tu progresión acierta la tonalidad (o la relativa).
+- [ ] NOTES FROM en MIDI, con un canal MIDI Out: suenan las notas que envías. Con HOLD se quedan.
+- [ ] Un pad sostenido con Strike golpea al empezar, y no todo el tiempo.
+
+## Fase 6: SEA, SOURCE, macros y escenas
+- [ ] Recorre las 8 escenas con el mismo synth: cada una tiene su carácter.
+- [ ] SUMMER de 0 a 100 %: aparece el efecto sin que el volumen salte.
+- [ ] SUNSET de 0 a 100 %: se vuelve cálido y oscuro sin subir de volumen.
+- [ ] SEA con SYNC: la ola rompe en el compás.
+- [ ] SOURCE en Vocal sobre una voz: las eses no molestan.
+
+## Fase 7: ventana
+- [ ] Revisión visual al 100 % y al 150 % de escala de Windows: textos nítidos y nada cortado.
+- [ ] Prueba los 3 temas. Abre otro proyecto: conserva el tema.
+- [ ] Cada control tiene descripción en el pie.
+- [ ] Clic derecho: escribir valor, bloquear y asignar a MIDI. El teclado escribe en Sunwave y no
+      dispara atajos de FL.
+- [ ] Shift + arrastrar ajusta fino. Doble clic vuelve al valor por defecto.
+
+## Fase 8: presets
+- [ ] Recorre los presets con las flechas mientras suena un loop: sin clicks fuertes ni saltos de
+      volumen.
+- [ ] Guarda uno tuyo, ciérralo todo y reábrelo: sigue en User.
+- [ ] Bloquea MIX, cambia de preset: MIX no se mueve.
+- [ ] Guarda el `.flp` con un preset modificado, un bloqueo y un MIDI Learn. Reábrelo: todo está
+      igual.
+- [ ] Exporta un preset e impórtalo en otro proyecto.
+
+## Fase 9: rendimiento
+- [ ] Carga 10 instancias con **Beach Day** y buffer 256: sin cortes.
+- [ ] Repite la carga y el sonido básico en el Mac.
+
+---
+
+## Prueba rápida (15 minutos)
+1. [ ] Carga Sunwave en el Mixer sobre un pluck. La ventana se ve bien.
+2. [ ] Pulsa SYNC: BPM y compás coinciden con FL, y al hacer un loop vuelve al inicio.
+3. [ ] SCENE **Beach Day**, mueve SUMMER y SUNSET.
+4. [ ] SCENE **Cumbia Haze** con un beat al lado: el eco cae a tiempo.
+5. [ ] TIDE en Dembow, Volume al 80 %: pulsa con el bombo y la caja.
+6. [ ] ISLAND en Follow: el steel pan sigue tu melodía.
+7. [ ] Canal MIDI Out hacia Sunwave: en el panel SYNC aparece la última nota.
+8. [ ] Guarda, cierra y reabre el `.flp`: todo sigue igual.
+9. [ ] Exporta a WAV con Leave remainder: suena como en vivo y la cola no se corta.
+10. [ ] Diez instancias a la vez: sin cortes.

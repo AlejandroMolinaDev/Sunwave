@@ -106,6 +106,7 @@ SunwaveAudioProcessor::SunwaveAudioProcessor()
     for (auto& v : controllerValue)
         v.store (-1);
     presetManager = std::make_unique<presets::PresetManager> (state, locks);
+    presetManager->onSceneRestored = [this] (int scene) { appliedScene.store (scene); };
     startTimerHz (30);   // scenes (D-003) and MIDI controllers
 }
 
@@ -128,7 +129,7 @@ void SunwaveAudioProcessor::applyScene (int index)
             param->endChangeGesture();
         }
     presets::apply (state, scenes[static_cast<size_t> (index - 1)], locks);
-    presetManager->restoreName (scenes[static_cast<size_t> (index - 1)].name);
+    presetManager->showScene (scenes[static_cast<size_t> (index - 1)].name);
 }
 
 int SunwaveAudioProcessor::indexOf (const juce::String& parameterId) const
@@ -190,18 +191,29 @@ void SunwaveAudioProcessor::applyPendingChanges()
             controllerTarget[c].store (wanted);
         }
         if (const int target = controllerTarget[c].load(); target >= 0 && target < getParameters().size())
-            getParameters()[target]->setValueNotifyingHost (static_cast<float> (value) / 127.0f);
+        {
+            auto* p = getParameters()[target];
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (static_cast<float> (value) / 127.0f);
+            p->endChangeGesture();
+        }
     }
 }
 
 void SunwaveAudioProcessor::applyPendingScene()
 {
-    // Not while a host loads a project on another thread: the scene would overwrite the edits.
-    const std::lock_guard lock (stateMutex);
-    const int wanted = juce::roundToInt (paramRefs.scene->load());
-    if (wanted == appliedScene.load())
-        return;
-    appliedScene.store (wanted);
+    int wanted = 0;
+    {
+        // Not while a host loads a project on another thread: the scene would overwrite the edits.
+        // Never waits (the next tick tries again) and never notifies the host with the lock held.
+        const std::unique_lock lock (stateMutex, std::try_to_lock);
+        if (! lock.owns_lock())
+            return;
+        wanted = juce::roundToInt (paramRefs.scene->load());
+        if (wanted == appliedScene.load())
+            return;
+        appliedScene.store (wanted);
+    }
     applyScene (wanted);   // 0 = None: keeps the current sound
 }
 
@@ -680,7 +692,7 @@ void SunwaveAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty (oversamplingId, oversampling.load(), nullptr);
     tree.setProperty (lockedId, locks.toString(), nullptr);
     tree.setProperty (appliedSceneId, appliedScene.load(), nullptr);
-    tree.setProperty (presetId, presetManager->currentName(), nullptr);
+    tree.setProperty (presetId, presetManager->savedSelection(), nullptr);
     juce::StringArray map;
     for (size_t c = 0; c < controllerTarget.size(); ++c)
         if (const int target = controllerTarget[c].load(); target >= 0 && target < getParameters().size())
@@ -703,7 +715,8 @@ void SunwaveAudioProcessor::setStateInformation (const void* data, int sizeInByt
     uiScale.store (juce::jlimit (0.75f, 2.0f, static_cast<float> (static_cast<double> (tree.getProperty (uiScaleId, 1.0)))));
     setOversampling (static_cast<int> (tree.getProperty (oversamplingId, 4)));
     locks.fromString (tree.getProperty (lockedId).toString());
-    presetManager->restoreName (tree.getProperty (presetId, "Init").toString());
+    presetManager->restoreFromProject (tree.getProperty (presetId, "Init").toString());
+    learning.store (-1);   // a parameter waiting for a controller belonged to the previous project
     for (auto& c : controllerTarget)
         c.store (-1);
     for (const auto& pair : juce::StringArray::fromTokens (tree.getProperty (midiMapId).toString(), " ", ""))

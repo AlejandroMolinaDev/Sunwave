@@ -54,6 +54,7 @@ public:
     /** The WAVE visor (tests drive it without a message loop). */
     ui::WaveScope& getWaveScopeView() noexcept { return wavePanel.getScope(); }
     ui::PresetBrowser& getPresetBrowser() noexcept { return browser; }
+    ui::ChoiceBox& getSceneBox() noexcept { return scene; }
 
 private:
     class Content final : public juce::Component
@@ -140,7 +141,7 @@ private:
     int currentTab = waveTab, tabBefore = waveTab;
 
     juce::String footerText, message;
-    int messageTicks = 0;
+    int messageTicks = 0, shownMarks = 0;
     juce::Rectangle<int> footerArea, headerArea;
     bool constructed = false;
 
