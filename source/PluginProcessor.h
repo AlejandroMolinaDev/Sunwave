@@ -3,9 +3,11 @@
 #include "core/SignalChain.h"
 #include "core/Transport.h"
 #include "midi/MidiState.h"
+#include "modules/breeze/BreezeModule.h"
 #include "modules/io/DryWetMixer.h"
 #include "modules/io/GainStage.h"
 #include "modules/limiter/SoftLimiter.h"
+#include "modules/tide/TideModule.h"
 #include "modules/tone/ToneModule.h"
 #include "modules/wave/WaveModule.h"
 #include "modules/width/WidthModule.h"
@@ -87,7 +89,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // --- Sunwave ---------------------------------------------------------
-    static constexpr int stateVersion = 2;   // 2: phase-2 parameters + oversampling property
+    static constexpr int stateVersion = 3;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE
     static constexpr double tailMargin = 1.5;   // SPEC 12: real tail x 1.5
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
@@ -106,6 +108,9 @@ public:
     /** WAVE input frames for the visor (UI thread reads, audio thread writes). */
     ScopeTap& getWaveScope() noexcept { return wave->scope(); }
 
+    /** TIDE's LFO right now (-1 .. +1), for the UI light. */
+    float getTideValue() const noexcept { return tide->currentValue(); }
+
     /** Editor scale (not a host parameter, saved in the project state). */
     float getUiScale() const noexcept { return uiScale.load(); }
     void setUiScale (float s) noexcept { uiScale.store (s); }
@@ -116,6 +121,9 @@ private:
     void updateParameterTargets() noexcept;
     void snapParameters() noexcept;
     void applyModuleSettings (bool snap) noexcept;
+    void applyBreezeSettings (bool snap) noexcept;
+    void applyTideSettings (bool snap) noexcept;
+    void modulateWaveDrive (const ProcessContext& ctx, int numSamples) noexcept;
     void updateCorrelation (const juce::AudioBuffer<float>& buffer, int chans, int numSamples) noexcept;
 
     juce::AudioProcessorValueTreeState state;
@@ -128,13 +136,23 @@ private:
     DryWetMixer mixer;
     SoftLimiter limiter;
 
-    // Chain modules (owned by `chain`, in SPEC order: WAVE ... TONE, WIDTH).
+    // Chain modules (owned by `chain`, in SPEC order: WAVE, BREEZE, TIDE ... TONE, WIDTH).
     wave::WaveModule* wave = nullptr;
+    breeze::BreezeModule* breeze = nullptr;
+    tide::TideModule* tide = nullptr;
     ToneModule* tone = nullptr;
     WidthModule* width = nullptr;
     ModuleSlot* waveSlot = nullptr;
+    ModuleSlot* breezeSlot = nullptr;
+    ModuleSlot* tideSlot = nullptr;
     ModuleSlot* toneSlot = nullptr;
     ModuleSlot* widthSlot = nullptr;
+
+    // TIDE's fourth destination: WAVE comes before TIDE in the chain, so its Drive is moved by a
+    // twin of TIDE's LFO, evaluated at the musical time of the audio inside WAVE.
+    tide::TideLfo waveLfo;
+    LinearSmoother waveDepth;            // dB
+    std::vector<float> waveDriveMod;
 
     double corrLR = 0.0, corrLL = 0.0, corrRR = 0.0, corrCoeff = 0.99;
 

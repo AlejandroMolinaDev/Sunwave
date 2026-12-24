@@ -183,14 +183,20 @@ void WaveEngine::updateTargets (bool snap) noexcept
             s.setTarget (static_cast<float> (v));
     };
 
-    set (driveSmoother, drive);
+    if (snap)
+        driveModActive = false;
+    if (! driveModActive)
+    {
+        effectiveDriveDb = target.driveDb;
+        set (driveSmoother, drive);
+        set (agCurrentSmoother, ag (currentCurve));
+        set (agPreviousSmoother, ag (previousCurve));
+        set (agRoundSmoother, ag (Curve::round));
+        set (glassAmountSmoother, glassAmount (target.driveDb));
+    }
     set (mixSmoother, std::clamp (target.mix, 0.0, 1.0));
     set (morphSmoother, std::clamp (target.morph, 0.0, 1.0));
     set (symmetrySmoother, std::clamp (target.symmetry, -1.0, 1.0));
-    set (agCurrentSmoother, ag (currentCurve));
-    set (agPreviousSmoother, ag (previousCurve));
-    set (agRoundSmoother, ag (Curve::round));
-    set (glassAmountSmoother, glassAmount (target.driveDb));
     set (toneSmoother, std::clamp (target.toneHz, 1000.0, 20000.0));
     set (toneBlendSmoother, target.toneHz < toneOpenHz ? 1.0 : 0.0);
 }
@@ -211,7 +217,7 @@ void WaveEngine::startCurveFade() noexcept
     curveFade.snapTo (0.0f);
     curveFade.setTarget (1.0f);
     fadingCurve = true;
-    auto ag = [this] (Curve c) { return target.autoGain ? autogain::lookup (c, target.driveDb, target.symmetry) : 1.0; };
+    auto ag = [this] (Curve c) { return target.autoGain ? autogain::lookup (c, effectiveDriveDb, target.symmetry) : 1.0; };
     agPreviousSmoother.snapTo (agCurrentSmoother.getCurrent());        // the old curve keeps its gain...
     agPreviousSmoother.setTarget (static_cast<float> (ag (previousCurve)));
     agCurrentSmoother.snapTo (static_cast<float> (ag (currentCurve)));  // ...the new one starts with its own
@@ -342,6 +348,40 @@ void WaveEngine::updateChunkCoefficients() noexcept
         trimSmoother.setTarget (static_cast<float> (std::clamp (std::sqrt (envIn / envWet), trimMin, trimMax)));
 }
 
+void WaveEngine::applyDriveModulation (int baseIndex) noexcept
+{
+    const double offset = driveMod != nullptr ? driveMod[baseIndex] : 0.0;
+    if (driveMod == nullptr)
+    {
+        // Leave only once the smoothers rest on the plain Drive: until then a missing buffer acts
+        // like one full of zeros, so the block where TIDE stops sending it makes no difference.
+        if (driveModActive && exactlyEqual (effectiveDriveDb, target.driveDb) && exactlyEqual (glidedDriveDb, target.driveDb))
+        {
+            driveModActive = false;
+            updateTargets (false);
+        }
+        if (! driveModActive)
+            return;
+    }
+    if (! driveModActive)
+    {
+        driveModActive = true;
+        glidedDriveDb = 20.0 * std::log10 (std::max (1.0e-6, static_cast<double> (driveSmoother.getCurrent())));
+    }
+
+    // One value per chunk (1/3 ms at 48 kHz), reached with a linear ramp at the end of the chunk.
+    glidedDriveDb += (target.driveDb - glidedDriveDb) * std::min (1.0, 3.0 * chunk / (rampSeconds * osRate));
+    if (std::abs (target.driveDb - glidedDriveDb) < 1.0e-4)
+        glidedDriveDb = target.driveDb;
+    effectiveDriveDb = std::clamp (glidedDriveDb + offset, 0.0, 24.0);
+    auto ag = [this] (Curve c) { return target.autoGain ? autogain::lookup (c, effectiveDriveDb, target.symmetry) : 1.0; };
+    driveSmoother.rampTo (static_cast<float> (std::pow (10.0, effectiveDriveDb / 20.0)), chunk);
+    agCurrentSmoother.rampTo (static_cast<float> (ag (currentCurve)), chunk);
+    agPreviousSmoother.rampTo (static_cast<float> (ag (previousCurve)), chunk);
+    agRoundSmoother.rampTo (static_cast<float> (ag (Curve::round)), chunk);
+    glassAmountSmoother.rampTo (static_cast<float> (glassAmount (effectiveDriveDb)), chunk);
+}
+
 void WaveEngine::process (const AudioView& io) noexcept
 {
     const int n = std::min (io.numSamples, maxBlockSize);
@@ -369,7 +409,10 @@ void WaveEngine::process (const AudioView& io) noexcept
     {
         len = std::min (chunk - chunkPhase, nOs - start);
         if (chunkPhase == 0)
+        {
             updateChunkCoefficients();
+            applyDriveModulation (start >> factorLog2);
+        }
         chunkPhase = (chunkPhase + len) % chunk;
 
         bool anySymVar = false;

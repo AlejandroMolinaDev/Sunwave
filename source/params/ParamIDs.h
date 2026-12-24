@@ -10,6 +10,7 @@ namespace sunwave::params
  */
 inline constexpr int versionPhase1 = 1;
 inline constexpr int versionPhase2 = 2;
+inline constexpr int versionPhase3 = 3;
 
 namespace id
 {
@@ -39,6 +40,33 @@ namespace id
 
     // Phase 2: output limiter
     inline constexpr const char* limiterOn = "limiter_on";
+
+    // Phase 3: BREEZE
+    inline constexpr const char* breezeOn        = "breeze_on";
+    inline constexpr const char* breezeVoices    = "breeze_voices";
+    inline constexpr const char* breezeRate      = "breeze_rate";
+    inline constexpr const char* breezeDepth     = "breeze_depth";
+    inline constexpr const char* breezeSpread    = "breeze_spread";
+    inline constexpr const char* breezeMix       = "breeze_mix";
+    inline constexpr const char* breezeWow       = "breeze_wow";
+    inline constexpr const char* breezeWowRate   = "breeze_wow_rate";
+    inline constexpr const char* breezeFlutter   = "breeze_flutter";
+
+    // Phase 3: TIDE
+    inline constexpr const char* tideOn          = "tide_on";
+    inline constexpr const char* tideShape       = "tide_shape";
+    inline constexpr const char* tideSync        = "tide_sync";
+    inline constexpr const char* tideRate        = "tide_rate";
+    inline constexpr const char* tideRateHz      = "tide_rate_hz";
+    inline constexpr const char* tideSwing       = "tide_swing";
+    inline constexpr const char* tideVolume      = "tide_volume_depth";
+    inline constexpr const char* tidePan         = "tide_pan_depth";
+    inline constexpr const char* tideWave        = "tide_wave_depth";
+    inline constexpr const char* tideFilter      = "tide_filter_depth";
+    inline constexpr const char* tideFilterType  = "tide_filter_type";
+    inline constexpr const char* tideFilterSlope = "tide_filter_slope";
+    inline constexpr const char* tideCutoff      = "tide_cutoff";
+    inline constexpr const char* tideResonance   = "tide_resonance";
 } // namespace id
 
 namespace range
@@ -52,6 +80,9 @@ namespace range
     inline constexpr float sunlightMaxDb = 6.0f;
     inline constexpr float airMaxDb = 6.0f;
     inline constexpr float widthMaxPercent = 200.0f;
+
+    inline constexpr float wowMaxCents = 25.0f;
+    inline constexpr float tideWaveMaxDb = 12.0f;   // Drive swing at 100 % Wave depth
 } // namespace range
 
 } // namespace sunwave::params

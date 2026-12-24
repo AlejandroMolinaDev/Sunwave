@@ -114,6 +114,12 @@ public:
             e.snapToSettings (s);
     }
 
+    void setDriveModulation (const float* offsetsDb) noexcept
+    {
+        for (auto& e : engines)
+            e.setDriveModulation (offsetsDb);
+    }
+
     void request (int factorLog2) noexcept { requested.store (std::clamp (factorLog2, 1, 2) - 1, std::memory_order_relaxed); }
 
 
@@ -170,6 +176,11 @@ void WaveModule::snapToSettings (const WaveSettings& s) noexcept
 void WaveModule::setOversamplingFactorLog2 (int factorLog2) noexcept
 {
     engine->request (factorLog2);
+}
+
+void WaveModule::setDriveModulation (const float* offsetsDb) noexcept
+{
+    engine->setDriveModulation (offsetsDb);
 }
 
 void WaveModule::process (const AudioView& io, const ProcessContext& ctx) noexcept

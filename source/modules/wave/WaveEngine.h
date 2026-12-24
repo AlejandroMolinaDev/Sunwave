@@ -47,6 +47,12 @@ public:
         return filterLatencySamples + static_cast<double> (internalDelayOs) / static_cast<double> (1 << factorLog2);
     }
 
+    /**
+     * Drive offset in dB for each base-rate sample of the next process() call, or nullptr for none
+     * (TIDE's Wave destination). Read once per chunk, at absolute positions.
+     */
+    void setDriveModulation (const float* offsetsDb) noexcept { driveMod = offsetsDb; }
+
     /** Pads the total latency to `targetLatency` base-rate samples (must be >= naturalLatency()). */
     void setTargetLatency (int targetLatency);
 
@@ -84,6 +90,7 @@ private:
     };
 
     void updateTargets (bool snap) noexcept;
+    void applyDriveModulation (int baseIndex) noexcept;
     void updateChunkCoefficients() noexcept;
     void refreshNeeded() noexcept;
     void startCurveFade() noexcept;
@@ -123,6 +130,12 @@ private:
     double spikeEnv = 0.0, spikeEnvCoeff = 0.9999;        // ~50 ms input power, for spike detection
     bool lastSymVarying = false;                           // last sample of the previous chunk used per-sample curves
     LinearSmoother trimSmoother;
+
+    // Drive modulation: while active, the drive-dependent smoothers follow target.driveDb (glided)
+    // plus the offset, refreshed every chunk; the block-level targets leave them alone.
+    const float* driveMod = nullptr;
+    bool driveModActive = false;
+    double glidedDriveDb = 0.0, effectiveDriveDb = 0.0;
 
     int chunkPhase = 0;                                   // position inside the current absolute chunk
     std::array<bool, numCurves> neededCurves {};

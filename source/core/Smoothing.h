@@ -42,6 +42,14 @@ public:
         step = (target - current) / static_cast<float> (rampLength);
     }
 
+    /** Ramps to `value` in exactly `n` samples (modulation refreshed every n samples). */
+    void rampTo (float value, int n) noexcept
+    {
+        target = value;
+        remaining = std::max (1, n);
+        step = (target - current) / static_cast<float> (remaining);
+    }
+
     float next() noexcept
     {
         if (remaining > 0)

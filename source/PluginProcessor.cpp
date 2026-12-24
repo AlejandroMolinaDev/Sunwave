@@ -57,6 +57,16 @@ SunwaveAudioProcessor::SunwaveAudioProcessor()
         waveSlot = &chain.add (std::move (m));
     }
     {
+        auto m = std::make_unique<breeze::BreezeModule>();
+        breeze = m.get();
+        breezeSlot = &chain.add (std::move (m));
+    }
+    {
+        auto m = std::make_unique<tide::TideModule>();
+        tide = m.get();
+        tideSlot = &chain.add (std::move (m));
+    }
+    {
         auto m = std::make_unique<ToneModule>();
         tone = m.get();
         toneSlot = &chain.add (std::move (m));
@@ -89,6 +99,9 @@ void SunwaveAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     applyModuleSettings (true);   // slots start in the requested on/off state (snapParameters() below
     chain.prepare (spec);         // sets the modules' values again after prepare)
     limiter.prepare (sampleRate);
+    waveLfo.prepare (sampleRate);
+    waveDepth.prepare (sampleRate, tide::TideModule::rampSeconds);
+    waveDriveMod.assign (static_cast<size_t> (preparedBlockSize), 0.0f);
     corrLR = corrLL = corrRR = 0.0;
     corrCoeff = std::exp (-1.0 / (0.3 * sampleRate));   // ~300 ms correlation window
 
@@ -112,6 +125,7 @@ void SunwaveAudioProcessor::reset()
     chain.reset();
     mixer.reset();
     limiter.reset();
+    waveLfo.reset();
     transport.reset();
     midiState.allNotesOff();
     snapParameters();
@@ -157,6 +171,9 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     toneSlot->setEnabled (on (p.toneOn));
     widthSlot->setEnabled (on (p.widthOn));
 
+    applyBreezeSettings (snap);
+    applyTideSettings (snap);
+
     const float sunlightDb = snapNear (p.toneSunlightDb->load(), 0.0f, identityEps);
     const float airDb = snapNear (p.toneAirDb->load(), 0.0f, identityEps);
     const float widthPercent = snapNear (p.widthPercent->load(), 100.0f, identityEps);
@@ -175,6 +192,66 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
         width->setSettings (widthPercent, on (p.widthMonoBass));
         limiter.setEnabled (on (p.limiterOn));
     }
+}
+
+void SunwaveAudioProcessor::applyBreezeSettings (bool snap) noexcept
+{
+    const auto& p = paramRefs;
+    breeze::BreezeSettings s;
+    s.voices = 2 + juce::roundToInt (p.breezeVoices->load());
+    s.rateHz = p.breezeRate->load();
+    s.depth = p.breezeDepth->load() * 0.01f;
+    s.spread = p.breezeSpread->load() * 0.01f;
+    s.mix = mixFromPercent (p.breezeMix->load());
+    s.wowCents = snapNear (p.breezeWow->load(), 0.0f, identityEps);
+    s.wowRateHz = p.breezeWowRate->load();
+    s.flutter = snapNear (p.breezeFlutter->load(), 0.0f, identityEps) * 0.01f;
+    breezeSlot->setEnabled (p.breezeOn->load() > 0.5f);
+    snap ? breeze->snapSettings (s) : breeze->setSettings (s);
+}
+
+void SunwaveAudioProcessor::applyTideSettings (bool snap) noexcept
+{
+    const auto& p = paramRefs;
+    auto depth = [] (std::atomic<float>* a) { return snapNear (a->load(), 0.0f, identityEps) * 0.01f; };
+    const bool on = p.tideOn->load() > 0.5f;
+
+    tide::TideSettings s;
+    s.lfo.shape = static_cast<tide::Shape> (juce::jlimit (0, tide::numShapes - 1, juce::roundToInt (p.tideShape->load())));
+    s.lfo.sync = p.tideSync->load() > 0.5f;
+    s.lfo.division = juce::roundToInt (p.tideRate->load());
+    s.lfo.rateHz = p.tideRateHz->load();
+    s.lfo.swing = snapNear (p.tideSwing->load(), 0.0f, identityEps) * 0.01;
+    s.volumeDepth = depth (p.tideVolume);
+    s.panDepth = depth (p.tidePan);
+    s.filterDepth = depth (p.tideFilter);
+    s.filterType = static_cast<tide::FilterType> (juce::jlimit (0, 2, juce::roundToInt (p.tideFilterType->load())));
+    s.steepFilter = p.tideFilterSlope->load() > 0.5f;
+    s.cutoffHz = p.tideCutoff->load();
+    s.resonance = p.tideResonance->load() * 0.01f;
+    tideSlot->setEnabled (on);
+    snap ? tide->snapSettings (s) : tide->setSettings (s);
+
+    waveLfo.setSettings (s.lfo);
+    const float waveDb = on ? depth (p.tideWave) * params::range::tideWaveMaxDb : 0.0f;
+    snap ? waveDepth.snapTo (waveDb) : waveDepth.setTarget (waveDb);
+}
+
+void SunwaveAudioProcessor::modulateWaveDrive (const ProcessContext& ctx, int numSamples) noexcept
+{
+    if (! waveSlot->isProcessing() || (! waveDepth.isSmoothing() && exactlyEqual (waveDepth.getCurrent(), 0.0f)))
+    {
+        waveDepth.skip (numSamples);
+        waveLfo.reset();
+        wave->setDriveModulation (nullptr);
+        return;
+    }
+    // The shaper sits half-way through WAVE's (linear-phase) latency.
+    const auto atShaper = ctx.transport.atOffset (-waveSlot->latencySamples() / 2);
+    waveLfo.process (atShaper, 0, numSamples, waveDriveMod.data());
+    for (int i = 0; i < numSamples; ++i)
+        waveDriveMod[static_cast<size_t> (i)] *= waveDepth.next();
+    wave->setDriveModulation (waveDriveMod.data());
 }
 
 void SunwaveAudioProcessor::updateCorrelation (const juce::AudioBuffer<float>& buffer, int chans, int numSamples) noexcept
@@ -271,6 +348,7 @@ void SunwaveAudioProcessor::processChunk (const AudioView& io, const ProcessCont
     // Input and output sanitising happen once per host block in processBlock().
     inputGain.process (io);
     mixer.pushDry (io);         // dry is taken after INPUT (INPUT trims the whole plugin)
+    modulateWaveDrive (ctx, io.numSamples);
     chain.process (io, ctx);
     mixer.mix (io);
     limiter.process (io);       // safety ceiling -0.3 dBFS, transparent below -1 dBFS

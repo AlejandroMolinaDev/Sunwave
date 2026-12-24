@@ -43,7 +43,11 @@ HostTimeInfo HostTimeInfo::fromPlayHead (juce::AudioPlayHead* playHead) noexcept
 
 double TransportState::ppqAt (int index) const noexcept
 {
-    double p = ppqStart + static_cast<double> (sampleOffset + index) * ppqPerSample;
+    const int i = sampleOffset + index;
+    if (i < -newLineAgo)
+        return oldLinePpq + static_cast<double> (i) * oldLinePpqPerSample;
+
+    double p = ppqStart + static_cast<double> (i) * ppqPerSample;
     if (looping && ppqStart < loopEndPpq && p >= loopEndPpq)
     {
         const double len = loopEndPpq - loopStartPpq;
@@ -57,8 +61,8 @@ TransportState TransportState::atOffset (int offset) const noexcept
     TransportState s = *this;
     s.sampleOffset += offset;
     // A later sub-block of the same host block never starts with a discontinuity. Delayed audio
-    // (negative offset, D-026) keeps the flag: the jump reaches it `-offset` samples later, which
-    // stateless (ppq-derived) modules do not need to know exactly.
+    // (negative offset, D-026) keeps the flag, but the jump reaches it `-offset` samples later:
+    // ppqAt() gives the exact position on both sides of it (D-028).
     s.jumped = offset < 0 ? jumped : false;
 
     const double p = s.ppqAt (0);
@@ -88,6 +92,7 @@ void TransportTracker::reset() noexcept
     st.sampleOffset = 0;
     lastPpqPerSample = st.ppqPerSample;
     lastBlockSamples = 0;
+    st.newLineAgo = TransportState::noOldLine;
     hasExpected = false;
     wasHostSync = false;
     reanchorFreeClock (st.ppqStart);
@@ -100,8 +105,46 @@ void TransportTracker::reanchorFreeClock (double ppq) noexcept
     freePpqPerSample = st.ppqPerSample;
 }
 
+void TransportTracker::updateOldLine (const TransportState& previous, bool hadPrevious) noexcept
+{
+    const int n = lastBlockSamples;   // length of the previous block
+    if (! hadPrevious)
+    {
+        st.newLineAgo = TransportState::noOldLine;
+        return;
+    }
+    if (st.jumped)
+    {
+        st.oldLinePpq = expectedNextPpq;
+        st.oldLinePpqPerSample = lastPpqPerSample;
+        st.newLineAgo = 0;
+        return;
+    }
+
+    const double unwrapped = previous.ppqStart + static_cast<double> (n) * previous.ppqPerSample;
+    if (previous.looping && previous.ppqStart < previous.loopEndPpq && unwrapped >= previous.loopEndPpq)
+    {
+        // The previous block wrapped at the loop end: first sample of the new pass.
+        const double samples = (previous.loopEndPpq - previous.ppqStart) / previous.ppqPerSample;
+        const int wrapIndex = std::clamp (static_cast<int> (std::ceil (samples - 1.0e-6)), 0, n);
+        st.oldLinePpq = unwrapped;
+        st.oldLinePpqPerSample = previous.ppqPerSample;
+        st.newLineAgo = n - wrapIndex;
+    }
+    else if (st.newLineAgo < TransportState::noOldLine)
+    {
+        st.oldLinePpq += static_cast<double> (n) * st.oldLinePpqPerSample;
+        st.newLineAgo += n;
+        if (st.newLineAgo > static_cast<int> (st.sampleRate))   // far beyond any chain latency
+            st.newLineAgo = TransportState::noOldLine;
+    }
+}
+
 const TransportState& TransportTracker::update (const HostTimeInfo& info, int numSamples) noexcept
 {
+    const TransportState previous = st;
+    const bool hadPrevious = hasExpected;
+
     // Tempo: keep the last valid value if the host reports nothing or garbage.
     if (info.bpm.has_value() && std::isfinite (*info.bpm) && *info.bpm > 0.0)
         st.bpm = std::clamp (*info.bpm, 20.0, 999.0);
@@ -151,6 +194,8 @@ const TransportState& TransportTracker::update (const HostTimeInfo& info, int nu
         st.looping = false;
         freeSamples += numSamples;
     }
+
+    updateOldLine (previous, hadPrevious);
 
     // Bar start: trust the host when it reports it for this block, otherwise derive it.
     const double bpb = st.beatsPerBar();

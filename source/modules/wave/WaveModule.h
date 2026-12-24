@@ -34,6 +34,9 @@ public:
     /** 1 = 2x, 2 = 4x. Takes effect at a block boundary with a crossfade; latency unchanged. */
     void setOversamplingFactorLog2 (int factorLog2) noexcept;
 
+    /** Per-sample Drive offsets (dB) for the next process() call; nullptr = none (TIDE > Wave). */
+    void setDriveModulation (const float* offsetsDb) noexcept;
+
     /** Input frames for the UI visor (lock-free). */
     ScopeTap& scope() noexcept { return tap; }
 

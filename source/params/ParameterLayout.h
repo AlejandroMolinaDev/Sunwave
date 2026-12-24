@@ -12,6 +12,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 juce::String formatDecibels (float db);
 juce::String formatPercent (float percent);
 juce::String formatHertz (float hz);
+juce::String formatSlowHertz (float hz);   // "0.50 Hz"
+juce::String formatBipolarPercent (float percent);
 
 /**
  * Cached, lock-free pointers to the raw parameter values (read on the audio
@@ -43,6 +45,30 @@ struct ParamRefs
     std::atomic<float>* widthMonoBass = nullptr;
 
     std::atomic<float>* limiterOn = nullptr;
+
+    std::atomic<float>* breezeOn = nullptr;
+    std::atomic<float>* breezeVoices = nullptr;
+    std::atomic<float>* breezeRate = nullptr;
+    std::atomic<float>* breezeDepth = nullptr;
+    std::atomic<float>* breezeSpread = nullptr;
+    std::atomic<float>* breezeMix = nullptr;
+    std::atomic<float>* breezeWow = nullptr;
+    std::atomic<float>* breezeWowRate = nullptr;
+    std::atomic<float>* breezeFlutter = nullptr;
+    std::atomic<float>* tideOn = nullptr;
+    std::atomic<float>* tideShape = nullptr;
+    std::atomic<float>* tideSync = nullptr;
+    std::atomic<float>* tideRate = nullptr;
+    std::atomic<float>* tideRateHz = nullptr;
+    std::atomic<float>* tideSwing = nullptr;
+    std::atomic<float>* tideVolume = nullptr;
+    std::atomic<float>* tidePan = nullptr;
+    std::atomic<float>* tideWave = nullptr;
+    std::atomic<float>* tideFilter = nullptr;
+    std::atomic<float>* tideFilterType = nullptr;
+    std::atomic<float>* tideFilterSlope = nullptr;
+    std::atomic<float>* tideCutoff = nullptr;
+    std::atomic<float>* tideResonance = nullptr;
 };
 
 } // namespace sunwave::params

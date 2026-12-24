@@ -46,6 +46,13 @@ struct TransportState
     int timeSigNumerator = 4, timeSigDenominator = 4;
     int sampleOffset = 0;            // offset of this (sub-)block inside the host block
 
+    // Musical line that was playing before the last discontinuity (jump or loop wrap), so audio
+    // delayed by the chain latency still gets the position it was played at (D-028).
+    static constexpr int noOldLine = 1 << 29;
+    double oldLinePpq = 0.0;         // old line extrapolated to sample 0 of the host block
+    double oldLinePpqPerSample = 0.0;
+    int newLineAgo = noOldLine;      // samples between the discontinuity and the host block start
+
     // What the host itself reported (also when stopped) -- for the UI readout only.
     double hostPpq = 0.0;
     bool hostPpqValid = false;
@@ -55,7 +62,8 @@ struct TransportState
         return static_cast<double> (timeSigNumerator) * 4.0 / static_cast<double> (timeSigDenominator);
     }
 
-    /** Musical position of sample `index` of the block, wrapping at the host loop end. */
+    /** Musical position of sample `index` of the block, wrapping at the host loop end. Samples from
+     *  before the last jump or loop wrap (negative offsets) stay on the line they were played on. */
     [[nodiscard]] double ppqAt (int index) const noexcept;
 
     /**
@@ -85,6 +93,7 @@ public:
 
 private:
     void reanchorFreeClock (double ppq) noexcept;
+    void updateOldLine (const TransportState& previous, bool hadPrevious) noexcept;
 
     TransportState st;
     double expectedNextPpq = 0.0;
