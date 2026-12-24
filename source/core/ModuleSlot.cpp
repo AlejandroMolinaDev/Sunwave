@@ -76,6 +76,7 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
     const int chans = std::min (io.numChannels, numChannels);
     const int n = std::min (io.numSamples, maxBlock);
 
+    inUse.store (state != State::off, std::memory_order_relaxed);
     if (state == State::off)
     {
         // Real bypass: the module is not called. Only its latency is kept.

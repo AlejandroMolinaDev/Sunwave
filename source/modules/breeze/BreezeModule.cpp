@@ -75,7 +75,7 @@ void BreezeModule::apply (const BreezeSettings& s, bool snap) noexcept
     {
         snap ? smoother.snapTo (static_cast<float> (v)) : smoother.setTarget (static_cast<float> (v));
     };
-    auto glide = [snap] (DelayGlide& g, double v) { snap ? g.snapTo (v) : g.setTarget (v); };
+    auto glide = [snap] (dsp::DelayGlide& g, double v) { snap ? g.snapTo (v) : g.setTarget (v); };
     const int count = std::clamp (s.voices, 2, maxVoices);
     for (int i = 0; i < maxVoices; ++i)
     {
@@ -158,7 +158,7 @@ void BreezeModule::process (const AudioView& io, const ProcessContext& ctx) noex
             const double wander = driftAmount * dsp::smoothNoise (driftSeed + v, drift);
             delay[v] = msToSamples * (centreMs[v] + sway + amp * ((1.0 - driftAmount) * std::sin (twoPi * vo.phase) + wander));
         }
-        delay[maxVoices] = SincDelay::minDelay + msToSamples * sway;
+        delay[maxVoices] = dsp::SincDelay::minDelay + msToSamples * sway;
 
         if (startBridge)
         {

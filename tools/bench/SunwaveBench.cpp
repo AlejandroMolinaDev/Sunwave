@@ -446,8 +446,18 @@ namespace
         };
         cases.push_back ({ .name = "BREEZE 4 voices + Sway", .setup = [moving] (TestHost& h) { moving (h, true, false); } });
         cases.push_back ({ .name = "TIDE filter 24 dB + volume + pan", .setup = [moving] (TestHost& h) { moving (h, false, true); } });
-        auto all = waveCase ("all on (WAVE 4x, BREEZE, TIDE, TONE, WIDTH)", 0, 4, true);
-        all.setup = [moving, wave = all.setup] (TestHost& h) { wave (h); moving (h, true, true); };
+        auto space = [] (TestHost& h, bool echo, bool shore)
+        {
+            h.setParam (id::echoOn, echo ? 1.0f : 0.0f);
+            h.setParam (id::echoMode, 2.0f);
+            h.setParam (id::echoPingPong, 1.0f);
+            h.setParam (id::shoreOn, shore ? 1.0f : 0.0f);
+            h.setParam (id::shoreSpace, 1.0f);
+        };
+        cases.push_back ({ .name = "ECHO Dub, ping-pong", .setup = [space] (TestHost& h) { space (h, true, false); } });
+        cases.push_back ({ .name = "SHORE Cabana", .setup = [space] (TestHost& h) { space (h, false, true); } });
+        auto all = waveCase ("everything on, WAVE 4x", 0, 4, true);
+        all.setup = [moving, space, wave = all.setup] (TestHost& h) { wave (h); moving (h, true, true); space (h, true, true); };
         cases.push_back (all);
 #endif
         std::printf ("%-36s %14s\n", "scenario (48 kHz, stereo out)", "% RT (1 core)");

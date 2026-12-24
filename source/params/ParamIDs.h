@@ -11,6 +11,7 @@ namespace sunwave::params
 inline constexpr int versionPhase1 = 1;
 inline constexpr int versionPhase2 = 2;
 inline constexpr int versionPhase3 = 3;
+inline constexpr int versionPhase4 = 4;
 
 namespace id
 {
@@ -68,6 +69,30 @@ namespace id
     inline constexpr const char* tideFilterSlope = "tide_filter_slope";
     inline constexpr const char* tideCutoff      = "tide_cutoff";
     inline constexpr const char* tideResonance   = "tide_resonance";
+
+    // Phase 4: ECHO
+    inline constexpr const char* echoOn          = "echo_on";
+    inline constexpr const char* echoMode        = "echo_mode";
+    inline constexpr const char* echoSync        = "echo_sync";
+    inline constexpr const char* echoTime        = "echo_time";
+    inline constexpr const char* echoTimeMs      = "echo_time_ms";
+    inline constexpr const char* echoFeedback    = "echo_feedback";
+    inline constexpr const char* echoPingPong    = "echo_pingpong";
+    inline constexpr const char* echoTone        = "echo_tone";
+    inline constexpr const char* echoDuck        = "echo_duck";
+    inline constexpr const char* echoSend        = "echo_send";
+    inline constexpr const char* echoMix         = "echo_mix";
+
+    // Phase 4: SHORE
+    inline constexpr const char* shoreOn         = "shore_on";
+    inline constexpr const char* shoreSpace      = "shore_space";
+    inline constexpr const char* shoreDecay      = "shore_decay";
+    inline constexpr const char* shoreSize       = "shore_size";
+    inline constexpr const char* shorePreDelaySync = "shore_predelay_sync";
+    inline constexpr const char* shorePreDelay   = "shore_predelay";
+    inline constexpr const char* shoreDamping    = "shore_damping";
+    inline constexpr const char* shoreDuck       = "shore_duck";
+    inline constexpr const char* shoreMix        = "shore_mix";
 } // namespace id
 
 namespace range

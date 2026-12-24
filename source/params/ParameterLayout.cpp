@@ -1,5 +1,7 @@
 #include "params/ParameterLayout.h"
 
+#include "modules/echo/EchoModule.h"
+#include "modules/shore/ShoreModule.h"
 #include "modules/tide/TideLfo.h"
 #include "params/ParamIDs.h"
 
@@ -20,6 +22,16 @@ juce::String formatDecibels (float db)
 juce::String formatPercent (float percent)
 {
     return juce::String (juce::roundToInt (percent)) + " %";
+}
+
+juce::String formatMilliseconds (float ms)
+{
+    return ms < 99.95f ? juce::String (ms, 1) + " ms" : juce::String (juce::roundToInt (ms)) + " ms";
+}
+
+juce::String formatSeconds (float seconds)
+{
+    return juce::String (seconds, 2) + " s";
 }
 
 juce::String formatSlowHertz (float hz)
@@ -142,47 +154,86 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         r.setSkewForCentre (centre);
         return r;
     };
-    auto add3 = [&layout] (const char* pid, const char* name, juce::NormalisableRange<float> r, float def,
-                           const char* label, juce::String (*text) (float))
+    int version = versionPhase3;
+    auto addFloat = [&layout, &version] (const char* pid, const char* name, juce::NormalisableRange<float> r, float def,
+                                         const char* label, juce::String (*text) (float))
     {
-        layout.add (makeFloat (pid, name, versionPhase3, r, def, label, text));
+        layout.add (makeFloat (pid, name, version, r, def, label, text));
     };
-    auto choice3 = [&layout] (const char* pid, const char* name, juce::StringArray items, int def)
+    auto addHertz = [&layout, &version] (const char* pid, const char* name, juce::NormalisableRange<float> r, float def)
     {
-        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { pid, versionPhase3 }, name, items, def));
+        layout.add (makeFloat (pid, name, version, r, def, "Hz", formatHertz, parseHertz));
+    };
+    auto addChoice = [&layout, &version] (const char* pid, const char* name, juce::StringArray items, int def)
+    {
+        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { pid, version }, name, items, def));
+    };
+    auto addSwitch = [&layout, &version] (const char* pid, const char* name, bool def)
+    {
+        layout.add (makeBool (pid, name, def, version));
     };
     const juce::NormalisableRange<float> percent { 0.0f, 100.0f, 0.1f }, bipolar { -100.0f, 100.0f, 0.1f };
 
-    layout.add (makeBool (id::breezeOn, "Breeze On", false, versionPhase3));
-    choice3 (id::breezeVoices, "Breeze Voices", { "2", "3", "4" }, 1);
-    add3 (id::breezeRate, "Breeze Rate", skewed (0.05f, 3.0f, 0.001f, 0.5f), 0.5f, "Hz", formatSlowHertz);
-    add3 (id::breezeDepth, "Breeze Depth", percent, 35.0f, "%", formatPercent);
-    add3 (id::breezeSpread, "Breeze Spread", percent, 50.0f, "%", formatPercent);
-    add3 (id::breezeMix, "Breeze Mix", percent, 50.0f, "%", formatPercent);
-    add3 (id::breezeWow, "Breeze Wow", { 0.0f, range::wowMaxCents, 0.1f }, 0.0f, "ct",
+    addSwitch (id::breezeOn, "Breeze On", false);
+    addChoice (id::breezeVoices, "Breeze Voices", { "2", "3", "4" }, 1);
+    addFloat (id::breezeRate, "Breeze Rate", skewed (0.05f, 3.0f, 0.001f, 0.5f), 0.5f, "Hz", formatSlowHertz);
+    addFloat (id::breezeDepth, "Breeze Depth", percent, 35.0f, "%", formatPercent);
+    addFloat (id::breezeSpread, "Breeze Spread", percent, 50.0f, "%", formatPercent);
+    addFloat (id::breezeMix, "Breeze Mix", percent, 50.0f, "%", formatPercent);
+    addFloat (id::breezeWow, "Breeze Wow", { 0.0f, range::wowMaxCents, 0.1f }, 0.0f, "ct",
           [] (float v) { return juce::String (v, 1) + " ct"; });
-    add3 (id::breezeWowRate, "Breeze Wow Rate", skewed (0.2f, 3.0f, 0.001f, 0.8f), 0.6f, "Hz", formatSlowHertz);
-    add3 (id::breezeFlutter, "Breeze Flutter", percent, 0.0f, "%", formatPercent);
+    addFloat (id::breezeWowRate, "Breeze Wow Rate", skewed (0.2f, 3.0f, 0.001f, 0.8f), 0.6f, "Hz", formatSlowHertz);
+    addFloat (id::breezeFlutter, "Breeze Flutter", percent, 0.0f, "%", formatPercent);
 
     juce::StringArray divisionNames;
     for (const auto& d : tide::divisions)
         divisionNames.add (d.name);
-    layout.add (makeBool (id::tideOn, "Tide On", false, versionPhase3));
-    add3 (id::tideDepth, "Tide Depth", percent, 100.0f, "%", formatPercent);
-    choice3 (id::tideShape, "Tide Shape", { "Sine", "Triangle", "Swell", "Dembow", "Random" }, 0);
-    layout.add (makeBool (id::tideSync, "Tide Sync", true, versionPhase3));
-    choice3 (id::tideRate, "Tide Rate", divisionNames, 7);   // 1/2: Dembow steps are sixteenths
-    add3 (id::tideRateHz, "Tide Rate Hz", skewed (0.05f, 20.0f, 0.001f, 1.0f), 1.0f, "Hz", formatSlowHertz);
-    add3 (id::tideSwing, "Tide Swing", { 0.0f, 50.0f, 0.1f }, 0.0f, "%", formatPercent);
-    add3 (id::tideVolume, "Tide Volume", bipolar, 40.0f, "%", formatBipolarPercent);
-    add3 (id::tidePan, "Tide Pan", bipolar, 0.0f, "%", formatBipolarPercent);
-    add3 (id::tideWave, "Tide Wave", bipolar, 0.0f, "%", formatBipolarPercent);
-    add3 (id::tideFilter, "Tide Filter", bipolar, 0.0f, "%", formatBipolarPercent);
-    choice3 (id::tideFilterType, "Tide Filter Type", { "Low Pass", "Band Pass", "High Pass" }, 0);
-    choice3 (id::tideFilterSlope, "Tide Filter Slope", { "12 dB", "24 dB" }, 0);
-    layout.add (makeFloat (id::tideCutoff, "Tide Cutoff", versionPhase3, skewed (40.0f, 18000.0f, 1.0f, 850.0f),
-                           2000.0f, "Hz", formatHertz, parseHertz));
-    add3 (id::tideResonance, "Tide Resonance", percent, 20.0f, "%", formatPercent);
+    addSwitch (id::tideOn, "Tide On", false);
+    addFloat (id::tideDepth, "Tide Depth", percent, 100.0f, "%", formatPercent);
+    addChoice (id::tideShape, "Tide Shape", { "Sine", "Triangle", "Swell", "Dembow", "Random" }, 0);
+    addSwitch (id::tideSync, "Tide Sync", true);
+    addChoice (id::tideRate, "Tide Rate", divisionNames, 7);   // 1/2: Dembow steps are sixteenths
+    addFloat (id::tideRateHz, "Tide Rate Hz", skewed (0.05f, 20.0f, 0.001f, 1.0f), 1.0f, "Hz", formatSlowHertz);
+    addFloat (id::tideSwing, "Tide Swing", { 0.0f, 50.0f, 0.1f }, 0.0f, "%", formatPercent);
+    addFloat (id::tideVolume, "Tide Volume", bipolar, 40.0f, "%", formatBipolarPercent);
+    addFloat (id::tidePan, "Tide Pan", bipolar, 0.0f, "%", formatBipolarPercent);
+    addFloat (id::tideWave, "Tide Wave", bipolar, 0.0f, "%", formatBipolarPercent);
+    addFloat (id::tideFilter, "Tide Filter", bipolar, 0.0f, "%", formatBipolarPercent);
+    addChoice (id::tideFilterType, "Tide Filter Type", { "Low Pass", "Band Pass", "High Pass" }, 0);
+    addChoice (id::tideFilterSlope, "Tide Filter Slope", { "12 dB", "24 dB" }, 0);
+    addHertz (id::tideCutoff, "Tide Cutoff", skewed (40.0f, 18000.0f, 1.0f, 850.0f), 2000.0f);
+    addFloat (id::tideResonance, "Tide Resonance", percent, 20.0f, "%", formatPercent);
+
+    // --- Phase 4 ------------------------------------------------------------
+    version = versionPhase4;
+    auto plainDecibels = [] (float v) { return juce::String (v, 1) + " dB"; };
+    juce::StringArray echoTimes, preDelayTimes;
+    for (const auto& d : echo::divisions)
+        echoTimes.add (d.name);
+    for (const auto& d : shore::preDelays)
+        preDelayTimes.add (d.name);
+
+    addSwitch (id::echoOn, "Echo On", false);
+    addChoice (id::echoMode, "Echo Mode", { "Clean", "Tape", "Dub" }, 0);
+    addSwitch (id::echoSync, "Echo Sync", true);
+    addChoice (id::echoTime, "Echo Time", echoTimes, 5);
+    addFloat (id::echoTimeMs, "Echo Time ms", skewed (10.0f, 2000.0f, 0.1f, 350.0f), 350.0f, "ms", formatMilliseconds);
+    addFloat (id::echoFeedback, "Echo Feedback", { 0.0f, 95.0f, 0.1f }, 35.0f, "%", formatPercent);
+    addSwitch (id::echoPingPong, "Echo Ping-Pong", false);
+    addHertz (id::echoTone, "Echo Tone", skewed (500.0f, 20000.0f, 1.0f, 4000.0f), 8000.0f);
+    addFloat (id::echoDuck, "Echo Duck", { 0.0f, 18.0f, 0.1f }, 0.0f, "dB", plainDecibels);
+    addFloat (id::echoSend, "Echo Send to Shore", percent, 100.0f, "%", formatPercent);
+    addFloat (id::echoMix, "Echo Mix", percent, 30.0f, "%", formatPercent);
+
+    addSwitch (id::shoreOn, "Shore On", false);
+    addChoice (id::shoreSpace, "Shore Space", { "Open Air", "Cabana", "Cove", "Plate" }, 0);
+    addFloat (id::shoreDecay, "Shore Decay", skewed (0.2f, 10.0f, 0.01f, 2.0f), 2.0f, "s", formatSeconds);
+    addFloat (id::shoreSize, "Shore Size", percent, 50.0f, "%", formatPercent);
+    addChoice (id::shorePreDelaySync, "Shore Pre-delay Sync", preDelayTimes, 0);
+    addFloat (id::shorePreDelay, "Shore Pre-delay", { 0.0f, 200.0f, 0.1f }, 20.0f, "ms", formatMilliseconds);
+    addFloat (id::shoreDamping, "Shore Damping", percent, 50.0f, "%", formatPercent);
+    addFloat (id::shoreDuck, "Shore Duck", { 0.0f, 12.0f, 0.1f }, 0.0f, "dB", plainDecibels);
+    addFloat (id::shoreMix, "Shore Mix", percent, 25.0f, "%", formatPercent);
 
     return layout;
 }
@@ -229,14 +280,35 @@ ParamRefs::ParamRefs (juce::AudioProcessorValueTreeState& state)
       tideFilterType (state.getRawParameterValue (id::tideFilterType)),
       tideFilterSlope (state.getRawParameterValue (id::tideFilterSlope)),
       tideCutoff (state.getRawParameterValue (id::tideCutoff)),
-      tideResonance (state.getRawParameterValue (id::tideResonance))
+      tideResonance (state.getRawParameterValue (id::tideResonance)),
+      echoOn (state.getRawParameterValue (id::echoOn)),
+      echoMode (state.getRawParameterValue (id::echoMode)),
+      echoSync (state.getRawParameterValue (id::echoSync)),
+      echoTime (state.getRawParameterValue (id::echoTime)),
+      echoTimeMs (state.getRawParameterValue (id::echoTimeMs)),
+      echoFeedback (state.getRawParameterValue (id::echoFeedback)),
+      echoPingPong (state.getRawParameterValue (id::echoPingPong)),
+      echoTone (state.getRawParameterValue (id::echoTone)),
+      echoDuck (state.getRawParameterValue (id::echoDuck)),
+      echoSend (state.getRawParameterValue (id::echoSend)),
+      echoMix (state.getRawParameterValue (id::echoMix)),
+      shoreOn (state.getRawParameterValue (id::shoreOn)),
+      shoreSpace (state.getRawParameterValue (id::shoreSpace)),
+      shoreDecay (state.getRawParameterValue (id::shoreDecay)),
+      shoreSize (state.getRawParameterValue (id::shoreSize)),
+      shorePreDelaySync (state.getRawParameterValue (id::shorePreDelaySync)),
+      shorePreDelay (state.getRawParameterValue (id::shorePreDelay)),
+      shoreDamping (state.getRawParameterValue (id::shoreDamping)),
+      shoreDuck (state.getRawParameterValue (id::shoreDuck)),
+      shoreMix (state.getRawParameterValue (id::shoreMix))
 {
     for (auto* p : { inputGainDb, outputGainDb, mixPercent, waveOn, waveCurve, waveDriveDb, waveSymmetry, waveToneHz,
                      waveMorphPercent, waveMixPercent, waveAutoGain, toneOn, toneSunlightDb, toneAirDb, widthOn,
                      widthPercent, widthMonoBass, limiterOn,
                      breezeOn, breezeVoices, breezeRate, breezeDepth, breezeSpread, breezeMix, breezeWow, breezeWowRate, breezeFlutter,
                      tideOn, tideDepth, tideShape, tideSync, tideRate, tideRateHz, tideSwing, tideVolume,
-                     tidePan, tideWave, tideFilter, tideFilterType, tideFilterSlope, tideCutoff, tideResonance })
+                     tidePan, tideWave, tideFilter, tideFilterType, tideFilterSlope, tideCutoff, tideResonance,
+                     echoOn, echoMode, echoSync, echoTime, echoTimeMs, echoFeedback, echoPingPong, echoTone, echoDuck, echoSend, echoMix, shoreOn, shoreSpace, shoreDecay, shoreSize, shorePreDelaySync, shorePreDelay, shoreDamping, shoreDuck, shoreMix })
     {
         jassert (p != nullptr);
         juce::ignoreUnused (p);

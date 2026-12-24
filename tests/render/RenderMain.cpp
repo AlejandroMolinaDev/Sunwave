@@ -222,24 +222,37 @@ int main (int argc, char* argv[])
         }
     }
 
-    // ---- Phase 3: BREEZE and TIDE (94 BPM, like the play head) ----
+    // ---- Phases 3 and 4: BREEZE, TIDE, ECHO, SHORE (94 BPM, like the play head) ----
     struct Example
     {
         const char* source;
         const char* file;
         std::vector<std::pair<const char*, float>> params;
     };
-    const std::vector<Example> examples {
-        { "pad", "breeze_ensemble_pad", { { params::id::breezeOn, 1 }, { params::id::breezeVoices, 4 - 2 }, { params::id::breezeSpread, 100 } } },
-        { "keys", "breeze_sway_keys", { { params::id::breezeOn, 1 }, { params::id::breezeMix, 0 }, { params::id::breezeWow, 12 }, { params::id::breezeFlutter, 40 } } },
-        { "pad", "tide_dembow_volume_pad", { { params::id::tideOn, 1 }, { params::id::tideShape, 3 }, { params::id::tideVolume, 90 } } },
-        { "pad", "tide_dembow_swing_volume_pad", { { params::id::tideOn, 1 }, { params::id::tideShape, 3 }, { params::id::tideVolume, 90 }, { params::id::tideSwing, 25 } } },
-        { "chords", "tide_swell_filter_chords", { { params::id::tideOn, 1 }, { params::id::tideShape, 2 }, { params::id::tideRate, 8 }, { params::id::tideVolume, 0 },
+    std::vector<Example> examples {
+        { "pad", "phase3/breeze_ensemble_pad", { { params::id::breezeOn, 1 }, { params::id::breezeVoices, 4 - 2 }, { params::id::breezeSpread, 100 } } },
+        { "keys", "phase3/breeze_sway_keys", { { params::id::breezeOn, 1 }, { params::id::breezeMix, 0 }, { params::id::breezeWow, 12 }, { params::id::breezeFlutter, 40 } } },
+        { "pad", "phase3/tide_dembow_volume_pad", { { params::id::tideOn, 1 }, { params::id::tideShape, 3 }, { params::id::tideVolume, 90 } } },
+        { "pad", "phase3/tide_dembow_swing_volume_pad", { { params::id::tideOn, 1 }, { params::id::tideShape, 3 }, { params::id::tideVolume, 90 }, { params::id::tideSwing, 25 } } },
+        { "chords", "phase3/tide_swell_filter_chords", { { params::id::tideOn, 1 }, { params::id::tideShape, 2 }, { params::id::tideRate, 8 }, { params::id::tideVolume, 0 },
                                                   { params::id::tideFilter, 60 }, { params::id::tideCutoff, 900 }, { params::id::tideResonance, 35 }, { params::id::tideFilterSlope, 1 } } },
-        { "pluck", "tide_random_pan_pluck", { { params::id::tideOn, 1 }, { params::id::tideShape, 4 }, { params::id::tideRate, 2 }, { params::id::tideVolume, 0 }, { params::id::tidePan, 80 } } },
-        { "lead", "tide_wave_drive_lead", { { params::id::waveOn, 1 }, { params::id::waveCurve, 2 }, { params::id::waveDrive, 10 }, { params::id::tideOn, 1 },
+        { "pluck", "phase3/tide_random_pan_pluck", { { params::id::tideOn, 1 }, { params::id::tideShape, 4 }, { params::id::tideRate, 2 }, { params::id::tideVolume, 0 }, { params::id::tidePan, 80 } } },
+        { "lead", "phase3/tide_wave_drive_lead", { { params::id::waveOn, 1 }, { params::id::waveCurve, 2 }, { params::id::waveDrive, 10 }, { params::id::tideOn, 1 },
                                             { params::id::tideRate, 5 }, { params::id::tideVolume, 0 }, { params::id::tideWave, 100 } } },
     };
+    using namespace params;
+    const std::vector<Example> spaces {
+        { "pluck", "phase4/echo_clean_dotted_pluck", { { id::echoOn, 1 }, { id::echoFeedback, 45 }, { id::echoPingPong, 1 }, { id::echoMix, 45 } } },
+        { "keys", "phase4/echo_tape_keys", { { id::echoOn, 1 }, { id::echoMode, 1 }, { id::echoTime, 7 }, { id::echoFeedback, 55 }, { id::echoMix, 45 } } },
+        { "chords", "phase4/echo_dub_chords", { { id::echoOn, 1 }, { id::echoMode, 2 }, { id::echoFeedback, 75 }, { id::echoDuck, 9 }, { id::echoMix, 60 } } },
+        { "pluck", "phase4/shore_open_air_pluck", { { id::shoreOn, 1 }, { id::shoreSpace, 0 }, { id::shoreDecay, 2.5f }, { id::shoreMix, 40 } } },
+        { "pluck", "phase4/shore_cabana_pluck", { { id::shoreOn, 1 }, { id::shoreSpace, 1 }, { id::shoreDecay, 0.7f }, { id::shoreMix, 40 } } },
+        { "pluck", "phase4/shore_cove_pluck", { { id::shoreOn, 1 }, { id::shoreSpace, 2 }, { id::shoreDecay, 5 }, { id::shoreMix, 40 } } },
+        { "pluck", "phase4/shore_plate_pluck", { { id::shoreOn, 1 }, { id::shoreSpace, 3 }, { id::shoreDecay, 2 }, { id::shoreMix, 40 } } },
+        { "lead", "phase4/echo_into_shore_ducked_lead", { { id::echoOn, 1 }, { id::echoFeedback, 50 }, { id::echoDuck, 12 }, { id::shoreOn, 1 }, { id::shoreDuck, 9 }, { id::shoreMix, 45 } } },
+    };
+    examples.insert (examples.end(), spaces.begin(), spaces.end());
+
     for (const auto& e : examples)
         for (const auto& [name, input] : inputs)
             if (name == e.source)
@@ -249,7 +262,7 @@ int main (int argc, char* argv[])
                     for (const auto& [pid, v] : e.params)
                         setParam (p, pid, v);
                 });
-                const auto file = "phase3/" + juce::String (e.file) + ".wav";
+                const auto file = juce::String (e.file) + ".wav";
                 failures += writeWav (outDir.getChildFile (file), out, sampleRate) ? 0 : 1;
                 std::cout << file << ": peak " << juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())) << " dBFS\n";
             }

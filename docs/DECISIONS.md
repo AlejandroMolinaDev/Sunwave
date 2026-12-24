@@ -416,3 +416,24 @@ Sin el arreglo falla igual que en macOS.
 - **Encendido:** el módulo corre 65 ms en silencio para llenar sus líneas de retardo, y luego
   entra con el fade de 30 ms (`Module::warmUpSamples`). Sin eso, encenderlo sobre una nota daba
   un click de 0.3 y un hueco. Al entrar, los valores que cambiaron apagado se aplican de golpe.
+
+## D-031 — ECHO y SHORE son aditivos · F4 · aceptada
+- Mix es el nivel del efecto y la señal directa nunca se toca (salida = entrada + efecto). Así
+  Mix 0 % es un null bit-exacto y, al apagar el módulo, la cola termina sola.
+- **Modos de ECHO:** Clean, Tape y Dub son juegos de valores (filtros, saturación, wow,
+  spring), no motores distintos. Cambiar de modo desliza de uno a otro sin cortes, y SUNSET
+  podrá recorrer el camino de Clean a Tape.
+- **Tiempo:** Clean cruza a la posición nueva con un fade de 30 ms. Tape y Dub deslizan, como el
+  motor de una cinta. Se compensa el retardo del filtro del lazo, así que la tercera
+  repetición sigue a ±1 muestra.
+- **Send to SHORE:** ECHO publica la parte de las repeticiones que no se envía, y SHORE la
+  resta de su entrada.
+- **SHORE:** FDN de 8 líneas (Hadamard), 4 difusores por lado, reflexiones tempranas y decay
+  en dos bandas. RT60 medido dentro de ±15 % en los 4 espacios. El nivel se normaliza según el
+  decay, para que alargarlo no suba el volumen.
+- **Cambio de espacio:** la reverb baja a 0 en 40 ms, se vacía y vuelve con el espacio nuevo.
+- **Ducking:** detector de pico de la entrada; actúa entre −40 y −12 dBFS, con 5 ms de ataque
+  y 120 ms de release.
+- Vaciar segundos de audio pararía el hilo de audio, así que las líneas de retardo se
+  "olvidan" en tiempo constante: lo anterior al reset se lee como silencio.
+- La cola que se informa al host es 0 con los módulos apagados.

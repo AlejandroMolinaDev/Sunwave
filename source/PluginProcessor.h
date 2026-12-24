@@ -4,9 +4,11 @@
 #include "core/Transport.h"
 #include "midi/MidiState.h"
 #include "modules/breeze/BreezeModule.h"
+#include "modules/echo/EchoModule.h"
 #include "modules/io/DryWetMixer.h"
 #include "modules/io/GainStage.h"
 #include "modules/limiter/SoftLimiter.h"
+#include "modules/shore/ShoreModule.h"
 #include "modules/tide/TideModule.h"
 #include "modules/tone/ToneModule.h"
 #include "modules/wave/WaveModule.h"
@@ -89,7 +91,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // --- Sunwave ---------------------------------------------------------
-    static constexpr int stateVersion = 3;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE
+    static constexpr int stateVersion = 4;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE; 4: ECHO, SHORE
     static constexpr double tailMargin = 1.5;   // SPEC 12: real tail x 1.5
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
@@ -123,6 +125,8 @@ private:
     void applyModuleSettings (bool snap) noexcept;
     void applyBreezeSettings (bool snap) noexcept;
     void applyTideSettings (bool snap) noexcept;
+    void applyEchoSettings (bool snap) noexcept;
+    void applyShoreSettings (bool snap) noexcept;
     void modulateWaveDrive (const ProcessContext& ctx, int numSamples) noexcept;
     void updateCorrelation (const juce::AudioBuffer<float>& buffer, int chans, int numSamples) noexcept;
 
@@ -136,15 +140,19 @@ private:
     DryWetMixer mixer;
     SoftLimiter limiter;
 
-    // Chain modules (owned by `chain`, in SPEC order: WAVE, BREEZE, TIDE ... TONE, WIDTH).
+    // Chain modules (owned by `chain`, in SPEC order: WAVE, BREEZE, TIDE, ECHO, SHORE, TONE, WIDTH).
     wave::WaveModule* wave = nullptr;
     breeze::BreezeModule* breeze = nullptr;
     tide::TideModule* tide = nullptr;
+    echo::EchoModule* echo = nullptr;
+    shore::ShoreModule* shore = nullptr;
     ToneModule* tone = nullptr;
     WidthModule* width = nullptr;
     ModuleSlot* waveSlot = nullptr;
     ModuleSlot* breezeSlot = nullptr;
     ModuleSlot* tideSlot = nullptr;
+    ModuleSlot* echoSlot = nullptr;
+    ModuleSlot* shoreSlot = nullptr;
     ModuleSlot* toneSlot = nullptr;
     ModuleSlot* widthSlot = nullptr;
 

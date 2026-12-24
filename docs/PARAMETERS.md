@@ -72,13 +72,36 @@ la misma con los dos factores (D-004).
 | `tide_cutoff` | Tide Cutoff | 40 … 18000 (centro 850) | Hz | 2000 | |
 | `tide_resonance` | Tide Resonance | 0 … 100 | % | 20 | |
 
+## Fase 4: ECHO y SHORE (versión 4)
+
+| ID | Nombre | Rango | Unidad | Por defecto | Notas |
+|---|---|---|---|---|---|
+| `echo_on` | Echo On | on/off | — | off | Al apagarlo, las repeticiones siguen sonando |
+| `echo_mode` | Echo Mode | Clean, Tape, Dub | — | Clean | **No reordenar nunca** |
+| `echo_sync` | Echo Sync | on/off | — | on | off = `echo_time_ms` |
+| `echo_time` | Echo Time | 1/16T, 1/16, 1/16D, 1/8T, 1/8, 1/8D, 1/4T, 1/4, 1/4D, 1/2T, 1/2, 1/2D, 1 compás | — | 1/8D | Máximo 6 s; a tempos muy lentos se divide entre 2. **No reordenar nunca** |
+| `echo_time_ms` | Echo Time ms | 10 … 2000 (centro 350) | ms | 350 | |
+| `echo_feedback` | Echo Feedback | 0 … 95 | % | 35 | Con limitador en el lazo |
+| `echo_pingpong` | Echo Ping-Pong | on/off | — | off | |
+| `echo_tone` | Echo Tone | 500 … 20000 (centro 4000) | Hz | 8000 | Pasa-bajos en cada repetición; Tape y Dub ponen un techo propio |
+| `echo_duck` | Echo Duck | 0 … 18 | dB | 0 | |
+| `echo_send` | Echo Send to Shore | 0 … 100 | % | 100 | Cuánto de las repeticiones entra en SHORE |
+| `echo_mix` | Echo Mix | 0 … 100 | % | 30 | Nivel de las repeticiones; la señal directa no se toca |
+| `shore_on` | Shore On | on/off | — | off | Al apagarlo, la cola sigue sonando |
+| `shore_space` | Shore Space | Open Air, Cabana, Cove, Plate | — | Open Air | **No reordenar nunca** |
+| `shore_decay` | Shore Decay | 0.2 … 10 (centro 2) | s | 2 | RT60 por debajo de la zona de Damping |
+| `shore_size` | Shore Size | 0 … 100 | % | 50 | |
+| `shore_predelay_sync` | Shore Pre-delay Sync | Free, 1/64, 1/32, 1/16T, 1/16, 1/8 | — | Free | Máximo 0.5 s. **No reordenar nunca** |
+| `shore_predelay` | Shore Pre-delay | 0 … 200 | ms | 20 | Con Sync en Free |
+| `shore_damping` | Shore Damping | 0 … 100 | % | 50 | 0 = los agudos duran lo mismo que el resto |
+| `shore_duck` | Shore Duck | 0 … 12 | dB | 0 | |
+| `shore_mix` | Shore Mix | 0 … 100 | % | 25 | Nivel de la reverb; la señal directa no se toca |
+
 ## Por fase (esqueleto, los IDs se fijan al implementar cada fase)
 
 | Grupo | Parámetros previstos | Fase |
 |---|---|---|
 | TONE | de-esser (con el perfil Vocal) | 6 |
-| ECHO | encendido, sync, time, mode, feedback, ping-pong, tone, duck, send to SHORE, mix | 4 |
-| SHORE | encendido, space, decay, size, pre-delay (ms/sync), damping, duck, mix | 4 |
 | ISLAND | encendido, model, tuning, key, scale, hold, excite, sensitivity, decay, brightness, octave, spread, mix | 5 |
 | SEA | encendido, level, wave/wind, wave time (libre/sync), distance, width, duck | 6 |
 | Globales | source, scene, summer, sunset | 6 |

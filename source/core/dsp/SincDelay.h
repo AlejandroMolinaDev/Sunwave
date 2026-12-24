@@ -5,7 +5,7 @@
 #include <cmath>
 #include <vector>
 
-namespace sunwave::breeze
+namespace sunwave::dsp
 {
 
 /**
@@ -81,18 +81,17 @@ public:
         while (size < maxDelaySamples + SincTable::taps + 2)
             size <<= 1;
         data.assign (static_cast<size_t> (size + SincTable::taps), 0.0f);
-        write = 0;
+        reset();
     }
 
-    void reset() noexcept
-    {
-        std::fill (data.begin(), data.end(), 0.0f);
-        write = 0;
-    }
+    /** Forgets the history in constant time (clearing seconds of audio would stall the audio
+     *  thread): until enough new samples arrive, reads that reach further back return silence. */
+    void reset() noexcept { write = written = 0; }
 
     void push (float x) noexcept
     {
         write = (write + 1) & (size - 1);
+        written = std::min (written + 1, size);
         data[static_cast<size_t> (write)] = x;
         if (write < SincTable::taps)
             data[static_cast<size_t> (write + size)] = x;
@@ -102,6 +101,8 @@ public:
     [[nodiscard]] float read (const SincTable& sinc, double delay) const noexcept
     {
         const int whole = static_cast<int> (std::ceil (delay));
+        if (whole + SincTable::taps / 2 > written)
+            return 0.0f;
         const double frac = whole - delay;
         const int first = (write - whole - (SincTable::taps / 2 - 1)) & (size - 1);
         return sinc.read (data.data() + first, frac);
@@ -109,7 +110,7 @@ public:
 
 private:
     std::vector<float> data;
-    int size = 0, write = 0;
+    int size = 0, write = 0, written = 0;
 };
 
-} // namespace sunwave::breeze
+} // namespace sunwave::dsp

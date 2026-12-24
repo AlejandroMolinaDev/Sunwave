@@ -67,6 +67,17 @@ SunwaveAudioProcessor::SunwaveAudioProcessor()
         tideSlot = &chain.add (std::move (m));
     }
     {
+        auto m = std::make_unique<echo::EchoModule>();
+        echo = m.get();
+        echoSlot = &chain.add (std::move (m));
+    }
+    {
+        auto m = std::make_unique<shore::ShoreModule>();
+        shore = m.get();
+        shore->setEchoBus (&echo->getBus());
+        shoreSlot = &chain.add (std::move (m));
+    }
+    {
         auto m = std::make_unique<ToneModule>();
         tone = m.get();
         toneSlot = &chain.add (std::move (m));
@@ -173,6 +184,8 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
 
     applyBreezeSettings (snap);
     applyTideSettings (snap);
+    applyEchoSettings (snap);
+    applyShoreSettings (snap);
 
     const float sunlightDb = snapNear (p.toneSunlightDb->load(), 0.0f, identityEps);
     const float airDb = snapNear (p.toneAirDb->load(), 0.0f, identityEps);
@@ -236,6 +249,40 @@ void SunwaveAudioProcessor::applyTideSettings (bool snap) noexcept
     waveLfo.setSettings (s.lfo);
     const float waveDb = on ? depth (p.tideWave) * params::range::tideWaveMaxDb : 0.0f;
     snap ? waveDepth.snapTo (waveDb) : waveDepth.setTarget (waveDb);
+}
+
+void SunwaveAudioProcessor::applyEchoSettings (bool snap) noexcept
+{
+    const auto& p = paramRefs;
+    echo::EchoSettings s;
+    s.sync = p.echoSync->load() > 0.5f;
+    s.division = juce::roundToInt (p.echoTime->load());
+    s.timeMs = p.echoTimeMs->load();
+    s.character = echo::characterFor (static_cast<echo::Mode> (juce::jlimit (0, 2, juce::roundToInt (p.echoMode->load()))));
+    s.feedback = p.echoFeedback->load() * 0.01f;
+    s.pingPong = p.echoPingPong->load() > 0.5f;
+    s.toneHz = p.echoTone->load();
+    s.duckDb = snapNear (p.echoDuck->load(), 0.0f, identityEps);
+    s.sendToShore = mixFromPercent (p.echoSend->load());
+    s.mix = mixFromPercent (p.echoMix->load());
+    echoSlot->setEnabled (p.echoOn->load() > 0.5f);
+    snap ? echo->snapSettings (s) : echo->setSettings (s);
+}
+
+void SunwaveAudioProcessor::applyShoreSettings (bool snap) noexcept
+{
+    const auto& p = paramRefs;
+    shore::ShoreSettings s;
+    s.space = static_cast<shore::Space> (juce::jlimit (0, shore::numSpaces - 1, juce::roundToInt (p.shoreSpace->load())));
+    s.decaySeconds = p.shoreDecay->load();
+    s.size = p.shoreSize->load() * 0.01;
+    s.preDelaySync = juce::roundToInt (p.shorePreDelaySync->load());
+    s.preDelayMs = p.shorePreDelay->load();
+    s.damping = p.shoreDamping->load() * 0.01;
+    s.duckDb = snapNear (p.shoreDuck->load(), 0.0f, identityEps);
+    s.mix = mixFromPercent (p.shoreMix->load());
+    shoreSlot->setEnabled (p.shoreOn->load() > 0.5f);
+    snap ? shore->snapSettings (s) : shore->setSettings (s);
 }
 
 void SunwaveAudioProcessor::modulateWaveDrive (const ProcessContext& ctx, int numSamples) noexcept
@@ -351,6 +398,7 @@ void SunwaveAudioProcessor::processChunk (const AudioView& io, const ProcessCont
     inputGain.process (io);
     mixer.pushDry (io);         // dry is taken after INPUT (INPUT trims the whole plugin)
     modulateWaveDrive (ctx, io.numSamples);
+    echo->clearBus();           // refilled by ECHO if it runs, read by SHORE
     chain.process (io, ctx);
     mixer.mix (io);
     limiter.process (io);       // safety ceiling -0.3 dBFS, transparent below -1 dBFS

@@ -3,6 +3,7 @@
 #include "core/DryDelay.h"
 #include "core/Module.h"
 
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -38,7 +39,12 @@ public:
     void reset() noexcept;
 
     /** Called once per block with the module's power switch. */
-    void setEnabled (bool shouldBeEnabled) noexcept { enabledTarget = shouldBeEnabled; }
+    void setEnabled (bool shouldBeEnabled) noexcept
+    {
+        enabledTarget = shouldBeEnabled;
+        if (shouldBeEnabled)
+            inUse.store (true, std::memory_order_relaxed);
+    }
 
     void process (const AudioView& io, const ProcessContext& ctx) noexcept;
 
@@ -46,7 +52,8 @@ public:
     [[nodiscard]] bool isProcessing() const noexcept { return state != State::off; }
     [[nodiscard]] Module& getModule() noexcept { return *module; }
     [[nodiscard]] int latencySamples() const noexcept { return latency; }
-    [[nodiscard]] double tailSeconds() const noexcept { return module->tailSeconds(); }
+    /** Tail while the slot is on or still ringing, 0 otherwise. Any thread. */
+    [[nodiscard]] double tailSeconds() const noexcept { return inUse.load (std::memory_order_relaxed) ? module->tailSeconds() : 0.0; }
 
     /** Fades are computed in stack chunks of this many samples. */
     static constexpr int fadeChunk = 64;
@@ -63,6 +70,7 @@ private:
 
     State state = State::off;
     bool enabledTarget = false;
+    std::atomic<bool> inUse { false };
     int fadePos = 0;             // 0 = bypassed .. fadeLength = fully on; negative while warming up
     int fadeLength = 1;          // 30 ms in samples
     long long tailSamplesLeft = 0;

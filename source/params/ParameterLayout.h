@@ -13,6 +13,8 @@ juce::String formatDecibels (float db);
 juce::String formatPercent (float percent);
 juce::String formatHertz (float hz);
 juce::String formatSlowHertz (float hz);   // "0.50 Hz"
+juce::String formatMilliseconds (float ms);
+juce::String formatSeconds (float seconds);
 juce::String formatBipolarPercent (float percent);
 
 /**
@@ -70,6 +72,27 @@ struct ParamRefs
     std::atomic<float>* tideFilterSlope = nullptr;
     std::atomic<float>* tideCutoff = nullptr;
     std::atomic<float>* tideResonance = nullptr;
+
+    std::atomic<float>* echoOn = nullptr;
+    std::atomic<float>* echoMode = nullptr;
+    std::atomic<float>* echoSync = nullptr;
+    std::atomic<float>* echoTime = nullptr;
+    std::atomic<float>* echoTimeMs = nullptr;
+    std::atomic<float>* echoFeedback = nullptr;
+    std::atomic<float>* echoPingPong = nullptr;
+    std::atomic<float>* echoTone = nullptr;
+    std::atomic<float>* echoDuck = nullptr;
+    std::atomic<float>* echoSend = nullptr;
+    std::atomic<float>* echoMix = nullptr;
+    std::atomic<float>* shoreOn = nullptr;
+    std::atomic<float>* shoreSpace = nullptr;
+    std::atomic<float>* shoreDecay = nullptr;
+    std::atomic<float>* shoreSize = nullptr;
+    std::atomic<float>* shorePreDelaySync = nullptr;
+    std::atomic<float>* shorePreDelay = nullptr;
+    std::atomic<float>* shoreDamping = nullptr;
+    std::atomic<float>* shoreDuck = nullptr;
+    std::atomic<float>* shoreMix = nullptr;
 };
 
 } // namespace sunwave::params

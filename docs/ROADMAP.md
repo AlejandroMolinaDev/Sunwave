@@ -5,7 +5,7 @@
 | 1 | Fundaciones: CMake + JUCE + CLAP, MIDI, layouts, CI, docs, Theme.h, UI mínima (Input/Output/Mix, BPM/PPQ, última nota) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
 | 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** CI verde en los 3 sistemas (863162c). Pendiente: verificación del dueño en FL Studio |
 | 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
-| 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | Pendiente |
+| 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | **Implementada.** La pestaña llega con la UI de la F7 |
 | 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | Pendiente |
 | 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | Pendiente |
 | 7 | UI final (sección 11), 3 temas, fuente OFL embebida, tooltips completos | Pendiente |
@@ -80,8 +80,14 @@
   con un test que falla sin el arreglo (salvo la cola de BREEZE y el primer bloque de WAVE).
 - **CPU:** BREEZE 1.6 %, TIDE 0.4 %, todo encendido 5.4 % de un núcleo.
 
+## Fase 4: qué hay
+- **ECHO:** Clean, Tape y Dub, sincronizado o libre, ping-pong, ducking y envío a SHORE.
+- **SHORE:** Open Air, Cabana, Cove y Plate, con pre-delay sincronizable y ducking.
+- **Tests:** repeticiones a ±1 muestra, Dub al 95 % durante 60 s, RT60 ±15 %, energía temprana
+  por espacio, colas al apagar, nulls, particiones, clicks y cero alocaciones.
+- **CPU:** ECHO 0.7 %, SHORE 0.7 %, todo encendido 5.6 % de un núcleo.
+
 ## Notas para fases siguientes
-- F4: ECHO recibe ya el PPQ desplazado por la latencia y correcto tras loops (D-026, D-028).
 - F5: el MIDI todavía no se desplaza por la latencia de WAVE (60 muestras); ISLAND lo necesita.
 - F9: abaratar BREEZE (senos y deriva por muestra).
 - F9: evaluar ADAA2 o 8× para Warm y Fold a drive alto (D-024), un limitador con true peak

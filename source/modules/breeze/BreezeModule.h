@@ -2,34 +2,13 @@
 
 #include "core/Module.h"
 #include "core/Smoothing.h"
-#include "modules/breeze/SincDelay.h"
+#include "core/dsp/DelayGlide.h"
+#include "core/dsp/SincDelay.h"
 
 #include <array>
 
 namespace sunwave::breeze
 {
-
-/**
- * Smoother for delay times: a delay that moves is heard as pitch, so it needs a gentle start and
- * end and double precision (a 200 ms float ramp at 192 kHz ends with a jump of half a sample).
- */
-class DelayGlide
-{
-public:
-    void prepare (double sampleRate, double seconds) noexcept { coeff = 1.0 - std::exp (-1.0 / (seconds * sampleRate)); snapTo (target); }
-    void snapTo (double v) noexcept { target = first = value = v; }
-    void setTarget (double v) noexcept { target = v; }
-    [[nodiscard]] double getTarget() const noexcept { return target; }
-    double next() noexcept
-    {
-        first += coeff * (target - first);
-        value += coeff * (first - value);
-        return value;
-    }
-
-private:
-    double target = 0.0, first = 0.0, value = 0.0, coeff = 1.0;
-};
 
 struct BreezeSettings
 {
@@ -79,11 +58,11 @@ private:
     void anchor (double seconds) noexcept;
     double nextSway() noexcept;
 
-    SincTable sinc;
-    std::array<SincDelay, 2> line;
+    dsp::SincTable sinc;
+    std::array<dsp::SincDelay, 2> line;
     std::array<Voice, maxVoices> voice;
     LinearSmoother rate, spread, mix, wowRate, swayBlend;
-    DelayGlide amplitudeMs, wowMs, flutterMs;
+    dsp::DelayGlide amplitudeMs, wowMs, flutterMs;
     float lawMix = 0.0f, dryGain = 1.0f, wetGain = 0.0f;   // constant-power law for `lawMix`
     double drift = 0.0, wowPhase = 0.0, flutterPhase = 0.0;
 

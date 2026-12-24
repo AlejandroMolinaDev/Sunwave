@@ -2,7 +2,7 @@
 #include "helpers/AllocGuard.h"
 #include "helpers/Analysis.h"
 #include "helpers/TestHost.h"
-#include "modules/breeze/SincDelay.h"
+#include "core/dsp/SincDelay.h"
 #include "params/ParamIDs.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -27,8 +27,8 @@ namespace
 
 TEST_CASE ("SincDelay: exact at whole samples, flat and accurate in between", "[breeze]")
 {
-    static const breeze::SincTable sinc;
-    breeze::SincDelay d;
+    static const dsp::SincTable sinc;
+    dsp::SincDelay d;
     d.prepare (2000);
     for (double f : { 100.0, 1000.0, 5000.0, 12000.0, 16000.0 })
         for (double delay : { 9.0, 100.25, 777.5, 1500.999 })
