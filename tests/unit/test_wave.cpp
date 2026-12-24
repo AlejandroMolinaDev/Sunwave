@@ -80,6 +80,12 @@ TEST_CASE ("Warm: even harmonics dominate (H2 > H3)", "[wave][harmonics]")
 
 TEST_CASE ("Glass: harmonics 2..6 follow the bell weights at any level", "[wave][harmonics]")
 {
+    // Peak control: the signed weights keep the crest factor close to the input's (see WaveShapers.h).
+    {
+        const auto in = sine (1, total, 220.0, 0.25, sr);
+        const auto y = render ({ .curve = 3, .driveDb = 12.0f, .autoGain = false }, in);
+        CHECK (toDb (y.getMagnitude (0, skip, window) / 0.25) < 1.5);
+    }
     const double amount = wave::glassAmount (12.0);
     for (double amplitude : { 0.063, 0.25, 0.7 })   // -24, -12, -3 dBFS: envelope-normalised
     {
@@ -90,7 +96,7 @@ TEST_CASE ("Glass: harmonics 2..6 follow the bell weights at any level", "[wave]
         for (int k = 2; k <= 6; ++k)
         {
             CAPTURE (k);
-            const double expected = toDb (amount * wave::glassWeights[static_cast<size_t> (k - 2)]);
+            const double expected = toDb (amount * std::abs (wave::glassWeights[static_cast<size_t> (k - 2)]));
             CHECK_THAT (harmonicDb (y, 220.0, k) - h1, WithinAbs (expected, 1.0));
         }
         CHECK (harmonicDb (y, 220.0, 9) - h1 < -50.0);   // nothing above the 6th harmonic

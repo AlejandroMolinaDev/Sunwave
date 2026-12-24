@@ -73,3 +73,46 @@ cualquier problema (con la versión de FL y el sistema).
 
 Anota cualquier fallo con capturas. Lo más importante de esta fase es que **BPM, posición,
 loops y la última nota MIDI** coincidan con lo que hace FL.
+
+---
+
+## Fase 2: WAVE, TONE, WIDTH y limitador
+
+Descarga los artefactos del último run verde (igual que en la Fase 1) y también
+`Sunwave-renders`. Las carpetas `phase2/` traen el A/B de las 4 curvas; compáralas con
+`inputs/`, que están alineadas muestra a muestra.
+
+### 1. WAVE (pestaña WAVE)
+- [ ] Al cargar el plugin todo está apagado y suena idéntico al bypass.
+- [ ] Enciende **WAVE** sobre un pluck. Recorre **Warm → Round → Fold → Glass**: no hay
+      clicks al cambiar, y el volumen se mantiene más o menos igual (AUTO-GAIN activo).
+- [ ] **DRIVE** de 0 a 24 dB: la saturación crece de forma suave. Con AUTO-GAIN apagado, el
+      volumen sube con el drive.
+- [ ] **Glass** con DRIVE alto añade brillo "de campana" sin subir mucho los picos.
+- [ ] **SYMMETRY**, **TONE** (de 20 kHz hacia 1 kHz), **MORPH** y **MIX**: todos sin clicks
+      al moverlos con el audio sonando. MIX al 0 % = sonido original.
+- [ ] El **visor** muestra la curva (izquierda) y un ciclo de tu señal IN/OUT (derecha),
+      y cambia al mover DRIVE, la curva y MORPH.
+- [ ] Cambia **2x ↔ 4x** con el audio sonando: no hay click y la latencia no cambia.
+
+### 2. TONE · WIDTH (pestaña TONE · WIDTH)
+- [ ] **TONE** encendido: SUNLIGHT positivo hace el sonido más brillante y negativo más
+      cálido; AIR abre los agudos.
+- [ ] **WIDTH** encendido: a 0 % el sonido es mono, a 200 % es muy ancho. Con MONO BASS los
+      graves siguen en el centro. El indicador de correlación se mueve (cerca de +1 es
+      seguro en mono).
+- [ ] **LIMITER**: con mucho drive o width y un synth fuerte, el medidor OUT nunca marca
+      clip. Al apagarlo puede marcar clip.
+
+### 3. Latencia y sincronía
+- [ ] FL compensa la latencia: en **Mixer → (rueda del slot) → latencia** o en el panel HOST
+      se ven **60 muestras**. Con Sunwave en un canal y el mismo sonido sin Sunwave en otro,
+      los dos quedan alineados (prueba invirtiendo la fase de uno con WAVE apagado: debe
+      cancelar).
+- [ ] La latencia es la misma con WAVE encendido o apagado, con 2x o 4x y a 44.1/48/96 kHz.
+- [ ] Exporta a WAV con WAVE en Glass y DRIVE alto: suena igual que en vivo.
+
+### 4. Persistencia
+- [ ] Ajusta curva, DRIVE, TONE, WIDTH y 2x/4x; guarda el `.flp`, ciérralo y reábrelo: todo
+      se conserva, incluido el factor 2x/4x.
+- [ ] Un `.flp` guardado con la Fase 1 abre bien (los módulos nuevos aparecen apagados).

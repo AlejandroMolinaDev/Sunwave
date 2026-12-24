@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -334,6 +335,7 @@ namespace
         bool automateEveryBlock = false;   // keeps every smoother ramping
         int latentModule = 0;
         int toggleEverySamples = 0;        // keeps the ModuleSlot crossfading
+        std::function<void (TestHost&)> setup = {};   // extra parameters (phase 2+)
     };
 
     double benchOne (const BenchCase& bc, double seconds)
@@ -346,6 +348,8 @@ namespace
         host.setParam (id::inputGain, bc.inputDb);
         host.setParam (id::outputGain, bc.outputDb);
         host.setParam (id::mix, bc.mixPercent);
+        if (bc.setup)
+            bc.setup (host);
         host.prepare (sr, bc.prepared);
 
         const auto source = makeTestSignal (2, bc.hostBlock, sr, 99);
@@ -393,7 +397,7 @@ namespace
 
     int bench (double seconds)
     {
-        const std::vector<BenchCase> cases {
+        std::vector<BenchCase> cases {
             { .name = "passthrough (defaults)" },
             { .name = "static gains + mix 50 %", .inputDb = 3.0f, .outputDb = -3.0f, .mixPercent = 50.0f },
             { .name = "automation every block", .inputDb = 3.0f, .mixPercent = 50.0f, .automateEveryBlock = true },
@@ -403,6 +407,36 @@ namespace
             { .name = "oversized host blocks (2048/128)", .prepared = 128, .hostBlock = 2048, .inputDb = 3.0f, .mixPercent = 50.0f },
             { .name = "block 512, gains + mix", .prepared = 512, .hostBlock = 512, .inputDb = 3.0f, .outputDb = -3.0f, .mixPercent = 50.0f },
         };
+#if SUNWAVE_HAS_WAVE
+        auto waveCase = [] (const char* name, int curve, int os, bool everything)
+        {
+            BenchCase bc { .name = name, .mixPercent = everything ? 80.0f : 100.0f };
+            bc.setup = [curve, os, everything] (TestHost& h)
+            {
+                h.setParam (id::waveOn, 1.0f);
+                h.setParam (id::waveCurve, static_cast<float> (curve));
+                h.setParam (id::waveDrive, 12.0f);
+                h.proc->setOversampling (os);
+                if (everything)
+                {
+                    h.setParam (id::waveMorph, 30.0f);
+                    h.setParam (id::waveTone, 9000.0f);
+                    h.setParam (id::toneOn, 1.0f);
+                    h.setParam (id::toneSunlight, 2.0f);
+                    h.setParam (id::toneAir, 2.0f);
+                    h.setParam (id::widthOn, 1.0f);
+                    h.setParam (id::widthAmount, 140.0f);
+                }
+            };
+            return bc;
+        };
+        cases.push_back (waveCase ("WAVE Warm 4x", 0, 4, false));
+        cases.push_back (waveCase ("WAVE Round 4x", 1, 4, false));
+        cases.push_back (waveCase ("WAVE Fold 4x", 2, 4, false));
+        cases.push_back (waveCase ("WAVE Glass 4x", 3, 4, false));
+        cases.push_back (waveCase ("WAVE Warm 2x", 0, 2, false));
+        cases.push_back (waveCase ("all on (WAVE 4x+morph, TONE, WIDTH)", 0, 4, true));
+#endif
         std::printf ("%-36s %14s\n", "scenario (48 kHz, stereo out)", "% RT (1 core)");
         for (const auto& bc : cases)
             std::printf ("%-36s %13.4f%%\n", bc.name.c_str(), benchOne (bc, seconds));

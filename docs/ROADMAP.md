@@ -3,7 +3,7 @@
 | Fase | Entregable | Estado |
 |---|---|---|
 | 1 | Fundaciones: CMake + JUCE + CLAP, MIDI, layouts, CI, docs, Theme.h, UI mínima (Input/Output/Mix, BPM/PPQ, última nota) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
-| 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | Pendiente |
+| 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** Pendiente: verificación del dueño en FL Studio |
 | 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | Pendiente |
 | 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | Pendiente |
 | 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | Pendiente |
@@ -47,7 +47,23 @@
 - AAX y VST2.
 - Binarios de Linux para distribución (solo se compilan para desarrollo y tests).
 
+## Fase 2: qué hay
+- **WAVE:** 4 curvas, Morph, Tone, Symmetry, Drive, auto-gain (tabla + ajuste adaptativo),
+  sobremuestreo FIR de fase lineal 2×/4× con latencia constante de 60 muestras y visor de
+  la curva y de la onda.
+- **TONE:** SUNLIGHT ±6 dB y Air.
+- **WIDTH:** 0–200 %, Mono Bass y medidor de correlación.
+- **Limitador** a −0.3 dBFS.
+- **Tests:** armónicos por curva, auto-gain ±1.5 dB, aliasing medido, latencia, nulls,
+  Morph, clicks, DC, coherencia de fase, respuestas de TONE y WIDTH, limitador, cero
+  alocaciones e invariancia de bloques con todo encendido.
+- **Renders A/B** de las 4 curvas con pluck, keys, pad y lead, más ejemplos de TONE y WIDTH.
+- **CPU:** WAVE a 4× entre 1.9 % y 2.7 % de un núcleo; todo encendido, 2.9 %.
+
 ## Notas para fases siguientes
-- F2: implementar la latencia constante (D-004) y el limitador (D-015).
+- F3 en adelante: los módulos sincronizados reciben ya el PPQ desplazado por la latencia
+  anterior (D-026).
+- F9: evaluar ADAA2 o 8× para Warm y Fold a drive alto (D-024), un limitador con true peak
+  (D-025) y optimizar el `logcosh` de Warm.
 - F6: escenas aplicadas de forma asíncrona (D-003).
 - F7: tema global en el archivo de preferencias (D-002) y la fuente OFL (D-014).

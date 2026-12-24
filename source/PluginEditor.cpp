@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 
 #include "params/ParamIDs.h"
+#include "ui/components/Text.h"
 
 #include <cmath>
 
@@ -12,7 +13,7 @@ namespace
     constexpr int timerHz = 30;
 
     const char* const idleFooter =
-        "Sunwave \xc2\xb7 Fase 1 (fundaciones). Pasa el mouse sobre un control para ver qu\xc3\xa9 hace.";
+        "Sunwave \xc2\xb7 Fase 2 (WAVE, TONE, WIDTH). Pasa el mouse sobre un control para ver qu\xc3\xa9 hace.";
 
     juce::String fromUtf8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 
@@ -53,7 +54,18 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
                     fromUtf8 ("OUTPUT: ganancia de salida (\xe2\x88\x92" "24 a +24 dB). Iguala el volumen con el plugin "
                               "apagado para comparar de forma justa.")),
       inputMeter ("IN", p.getUiSnapshot().inputPeak),
-      outputMeter ("OUT", p.getUiSnapshot().outputPeak)
+      outputMeter ("OUT", p.getUiSnapshot().outputPeak),
+      hostButton ("HOST", false,
+                  ui::utf8 ("HOST: tempo, posici\xc3\xb3n, MIDI y audio que llegan del DAW. \xc3\x81" "brelo cuando algo no vaya a tempo con tu dembow o para comprobar la latencia.")),
+      waveButton ("WAVE", true,
+                  ui::utf8 ("WAVE: saturador con visor. \xc3\x81" "brelo para dar cuerpo y brillo a plucks, leads y bajos tropicales o urbanos. El punto indica si est\xc3\xa1 encendido.")),
+      toneWidthButton (ui::utf8 ("TONE \xc2\xb7 WIDTH"), true,
+                       ui::utf8 ("TONE \xc2\xb7 WIDTH: color, brillo, anchura est\xc3\xa9reo y limitador. \xc3\x81" "brelo para los retoques finales del sonido. El punto indica si alguno est\xc3\xa1 encendido.")),
+      wavePanel (p),
+      toneWidthPanel (p),
+      waveOnParam (p.getState().getRawParameterValue (params::id::waveOn)),
+      toneOnParam (p.getState().getRawParameterValue (params::id::toneOn)),
+      widthOnParam (p.getState().getRawParameterValue (params::id::widthOn))
 {
     // Read the saved scale first: setResizeLimits() below triggers resized().
     const float savedScale = juce::jlimit (ui::layout::minScale, ui::layout::maxScale, processor.getUiScale());
@@ -67,8 +79,15 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
                                    "Sirve para verificar la sincron\xc3\xad" "a en FL Studio."));
 
     for (auto* c : std::initializer_list<juce::Component*> { &inputSlider, &mixSlider, &outputSlider,
-                                                             &inputMeter, &outputMeter, &hostInfo })
+                                                             &inputMeter, &outputMeter, &hostButton,
+                                                             &waveButton, &toneWidthButton })
         content.addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<juce::Component*> { &hostInfo, &wavePanel, &toneWidthPanel })
+        content.addChildComponent (c);
+
+    hostButton.onClick = [this] { showTab (hostTab); };
+    waveButton.onClick = [this] { showTab (waveTab); };
+    toneWidthButton.onClick = [this] { showTab (toneWidthTab); };
     addAndMakeVisible (content);
 
     idleFooterText = fromUtf8 (idleFooter);
@@ -86,6 +105,8 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
     constructed = true;
 
     updateHostInfo();
+    updatePowerDots();
+    showTab (currentTab);
     startTimerHz (timerHz);
 }
 
@@ -134,7 +155,17 @@ void SunwaveEditor::Content::resized()
     left.removeFromLeft (grid);
     owner.outputMeter.setBounds (left.removeFromLeft (meterW));
 
+    auto tabs = right.removeFromTop (grid * 4);
+    owner.hostButton.setBounds (tabs.removeFromLeft (grid * 12));
+    tabs.removeFromLeft (grid);
+    owner.waveButton.setBounds (tabs.removeFromLeft (grid * 15));
+    tabs.removeFromLeft (grid);
+    owner.toneWidthButton.setBounds (tabs);
+    right.removeFromTop (grid);
+
     owner.hostInfo.setBounds (right);
+    owner.wavePanel.setBounds (right);
+    owner.toneWidthPanel.setBounds (right);
 }
 
 void SunwaveEditor::Content::paint (juce::Graphics& g)
@@ -166,7 +197,7 @@ void SunwaveEditor::Content::paint (juce::Graphics& g)
         g.fillRect (owner.footerArea.withHeight (1));
         g.setColour (theme.text);
         g.setFont (fonts.mediumRegular);
-        g.drawFittedText (owner.footerText, owner.footerArea.reduced (grid * 2, 0), juce::Justification::centredLeft, 1);
+        g.drawFittedText (owner.footerText, owner.footerArea.reduced (grid * 2, 0), juce::Justification::centredLeft, 2);
     }
 }
 
@@ -183,8 +214,38 @@ void SunwaveEditor::timerCallback()
     if (! isShowing())
         return;   // nobody can see the readouts or the footer
 
-    updateHostInfo();
+    updatePowerDots();
+    refreshVisibleTab();
     updateFooter();
+}
+
+void SunwaveEditor::showTab (int index)
+{
+    currentTab = juce::jlimit (0, numTabs - 1, index);
+    hostInfo.setVisible (currentTab == hostTab);
+    wavePanel.setVisible (currentTab == waveTab);
+    toneWidthPanel.setVisible (currentTab == toneWidthTab);
+    hostButton.setToggleState (currentTab == hostTab, juce::dontSendNotification);
+    waveButton.setToggleState (currentTab == waveTab, juce::dontSendNotification);
+    toneWidthButton.setToggleState (currentTab == toneWidthTab, juce::dontSendNotification);
+    refreshVisibleTab();
+}
+
+void SunwaveEditor::refreshVisibleTab()
+{
+    if (currentTab == hostTab)
+        updateHostInfo();
+    else if (currentTab == waveTab)
+        wavePanel.refresh();
+    else
+        toneWidthPanel.refresh();
+}
+
+void SunwaveEditor::updatePowerDots()
+{
+    const auto on = [] (const std::atomic<float>* a) { return a->load (std::memory_order_relaxed) > 0.5f; };
+    waveButton.setPowered (on (waveOnParam));
+    toneWidthButton.setPowered (on (toneOnParam) || on (widthOnParam));
 }
 
 void SunwaveEditor::updateFooter()

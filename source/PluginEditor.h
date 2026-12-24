@@ -4,7 +4,10 @@
 #include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/HostInfoPanel.h"
 #include "ui/components/LevelMeter.h"
+#include "ui/components/TabButton.h"
+#include "ui/components/ToneWidthPanel.h"
 #include "ui/components/ValueSlider.h"
+#include "ui/components/WavePanel.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -16,8 +19,8 @@ namespace sunwave
 {
 
 /**
- * Phase 1 editor: INPUT / MIX / OUTPUT, meters, host sync (BPM, PPQ, bar),
- * last MIDI note and audio info. Everything is laid out at the base size
+ * Provisional phase 2 editor: INPUT / MIX / OUTPUT and meters on the left; tabs on
+ * the right (HOST readouts, WAVE, TONE + WIDTH + limiter). Everything is laid out at the base size
  * (864 x 480) inside `content`, which is scaled with an affine transform so
  * the whole UI stays vector-sharp from 75 % to 200 %.
  */
@@ -29,6 +32,14 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    enum Tab { hostTab = 0, waveTab, toneWidthTab, numTabs };
+
+    /** Shows one right-column page (also used by the tests). */
+    void showTab (int index);
+
+    /** The WAVE visor (tests drive it without a message loop). */
+    ui::WaveScope& getWaveScopeView() noexcept { return wavePanel.getScope(); }
 
 private:
     class Content final : public juce::Component
@@ -59,6 +70,8 @@ private:
     void timerCallback() override;
     void updateHostInfo();
     void updateFooter();
+    void updatePowerDots();
+    void refreshVisibleTab();
     juce::String describeLayout() const;
 
     SunwaveAudioProcessor& processor;
@@ -70,6 +83,14 @@ private:
     ui::LevelMeter inputMeter, outputMeter;
     ui::HostInfoPanel hostInfo;
     HostInfoCache hostInfoCache;
+
+    ui::TabButton hostButton, waveButton, toneWidthButton;
+    ui::WavePanel wavePanel;
+    ui::ToneWidthPanel toneWidthPanel;
+    std::atomic<float>* waveOnParam = nullptr;
+    std::atomic<float>* toneOnParam = nullptr;
+    std::atomic<float>* widthOnParam = nullptr;
+    int currentTab = waveTab;
 
     juce::String footerText, idleFooterText;
     juce::Rectangle<int> footerArea, headerArea;

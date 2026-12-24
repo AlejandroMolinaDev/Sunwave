@@ -162,8 +162,13 @@ struct Adaa1
 // ---------------------------------------------------------------------------
 // Glass: Chebyshev harmonic synthesis
 // ---------------------------------------------------------------------------
-/** Bell-like harmonic weights for T2..T6 (amplitude relative to the fundamental, at amount 1). */
-inline constexpr std::array<double, 5> glassWeights { 0.50, 0.30, 0.40, 0.15, 0.25 };
+/**
+ * Bell-like harmonic weights for T2..T6 (amplitude relative to the fundamental, at amount 1).
+ * The signs only set each harmonic's phase: with all weights positive every T_k is +1 at the
+ * waveform peak, the harmonics add up there and the crest factor jumps (+4.9 dB at amount 0.48).
+ * This sign pattern (found by search) keeps the same magnitudes with +0.6 dB (+3.1 dB at amount 1).
+ */
+inline constexpr std::array<double, 5> glassWeights { 0.50, -0.30, -0.40, -0.15, 0.25 };
 
 /** Harmonic amount from the Drive control: 0 dB -> 0.12, +12 dB -> 0.48, capped at 1. */
 inline double glassAmount (double driveDb) noexcept

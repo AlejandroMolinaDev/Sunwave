@@ -250,6 +250,15 @@ TEST_CASE ("Parameter text uses units", "[processor][params]")
     CHECK (in->getText (in->convertTo0to1 (-12.5f), 32) == "-12.5 dB");
     CHECK (mix->getText (mix->convertTo0to1 (65.0f), 32) == "65 %");
     CHECK_THAT (in->convertFrom0to1 (in->getValueForText ("+3.5 dB")), WithinAbs (3.5, 0.01));
+
+    // Every parameter's text round-trips (hosts and clap-validator rely on it).
+    for (auto* param : p.getParameters())
+        for (float v : { 0.0f, 0.37f, 1.0f })
+        {
+            const auto text = param->getText (v, 64);
+            CAPTURE (param->getName (64), v, text);
+            CHECK (param->getText (param->getValueForText (text), 64) == text);
+        }
 }
 
 TEST_CASE ("Host transport and MIDI reach the UI snapshot", "[processor][transport][midi]")
@@ -281,4 +290,42 @@ TEST_CASE ("Parameter residues near the neutral values still give a bit-exact pa
     CHECK (GainStage::dbToGain (3.576e-7f) == 1.0f);
     CHECK (GainStage::dbToGain (-5.0e-4f) == 1.0f);
     CHECK (GainStage::dbToGain (0.01f) > 1.0f);   // the smallest real step is not swallowed
+}
+
+TEST_CASE ("Phase-1 projects load with the new modules off; oversampling persists", "[processor][state]")
+{
+    // A phase-1 state (version 1): only the three phase-1 parameters, no oversampling property.
+    juce::ValueTree v1 ("SunwaveState");
+    v1.setProperty ("stateVersion", 1, nullptr);
+    v1.setProperty ("uiScale", 1.25, nullptr);
+    for (auto [pid, value] : { std::pair { id::inputGain, -3.0f }, std::pair { id::outputGain, 1.5f }, std::pair { id::mix, 60.0f } })
+    {
+        juce::ValueTree p ("PARAM");
+        p.setProperty ("id", pid, nullptr);
+        p.setProperty ("value", value, nullptr);
+        v1.appendChild (p, nullptr);
+    }
+    juce::MemoryBlock data;
+    juce::AudioProcessor::copyXmlToBinary (*v1.createXml(), data);
+
+    SunwaveAudioProcessor p;
+    p.setStateInformation (data.getData(), static_cast<int> (data.getSize()));
+    CHECK_THAT (p.getState().getRawParameterValue (id::inputGain)->load(), WithinAbs (-3.0, 0.01));
+    CHECK_THAT (p.getState().getRawParameterValue (id::mix)->load(), WithinAbs (60.0, 0.1));
+    for (const char* off : { id::waveOn, id::toneOn, id::widthOn })
+        CHECK (p.getState().getRawParameterValue (off)->load() < 0.5f);
+    CHECK (p.getState().getRawParameterValue (id::limiterOn)->load() > 0.5f);
+    CHECK (p.getOversampling() == 4);
+
+    // Round trip of the phase-2 state, including the oversampling factor (not a parameter).
+    p.setOversampling (2);
+    p.getState().getParameter (id::waveCurve)->setValueNotifyingHost (p.getState().getParameter (id::waveCurve)->convertTo0to1 (3.0f));
+    juce::MemoryBlock saved;
+    p.getStateInformation (saved);
+    SunwaveAudioProcessor q;
+    q.setStateInformation (saved.getData(), static_cast<int> (saved.getSize()));
+    CHECK (q.getOversampling() == 2);
+    CHECK_THAT (q.getState().getRawParameterValue (id::waveCurve)->load(), WithinAbs (3.0, 1.0e-6));
+    const auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), static_cast<int> (saved.getSize()));
+    CHECK (xml->getIntAttribute ("stateVersion") == SunwaveAudioProcessor::stateVersion);
 }

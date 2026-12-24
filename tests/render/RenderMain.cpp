@@ -8,6 +8,7 @@
 // per scene and per preset.
 #include "PluginProcessor.h"
 #include "helpers/SignalGen.h"
+#include "params/ParamIDs.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
@@ -15,6 +16,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <algorithm>
 #include <iostream>
 
 using namespace sunwave;
@@ -93,7 +95,20 @@ namespace
             proc.processBlock (view, midi);
             playHead.ppq += len * bpm / 60.0 / sr;
         }
-        return buffer;
+
+        // Latency-compensated (like a host with delay compensation): renders line up with the
+        // inputs sample for sample, ready for A/B in any DAW.
+        const int latency = proc.getLatencySamples();
+        juce::AudioBuffer<float> out (2, buffer.getNumSamples() - latency);
+        for (int c = 0; c < 2; ++c)
+            out.copyFrom (c, 0, buffer, c, latency, out.getNumSamples());
+        return out;
+    }
+
+    void setParam (SunwaveAudioProcessor& p, const char* paramId, float value)
+    {
+        auto* param = p.getState().getParameter (paramId);
+        param->setValueNotifyingHost (param->convertTo0to1 (value));
     }
 
     bool identical (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, int numSamples)
@@ -132,7 +147,7 @@ int main (int argc, char* argv[])
                 std::cout << "skip (unreadable or not 48 kHz): " << f.getFileName() << "\n";
                 continue;
             }
-            juce::AudioBuffer<float> b (static_cast<int> (juce::jmin<juce::int64> (2, reader->numChannels)),
+            juce::AudioBuffer<float> b (static_cast<int> (std::min<juce::int64> (2, static_cast<juce::int64> (reader->numChannels))),
                                         static_cast<int> (reader->lengthInSamples));
             reader->read (&b, 0, b.getNumSamples(), 0, true, true);
             inputs.emplace_back ("user_" + f.getFileNameWithoutExtension(), std::move (b));
@@ -149,11 +164,62 @@ int main (int argc, char* argv[])
 
         const auto out = render (input, sampleRate, {});
         const bool ok = writeWav (outDir.getChildFile ("phase1/" + name + "_default.wav"), out, sampleRate);
+        // Defaults (every module off, limiter transparent below -1 dBFS): latency-compensated output
+        // must equal the input bit for bit.
         const bool null = identical (out, input, input.getNumSamples());
         std::cout << name << ": peak " << juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples()))
                   << " dBFS, " << (null ? "pass-through bit-exact" : "DIFFERS from input") << "\n";
         if (! ok || ! null)
             ++failures;
+    }
+
+    // ---- Phase 2: A/B of the four WAVE curves on the synthetic sources (+ TONE / WIDTH) ----
+    const char* curveNames[] = { "warm", "round", "fold", "glass" };
+    for (const auto& [name, input] : inputs)
+    {
+        if (name.startsWith ("user_") || name == "chords")
+            continue;
+        for (int curve = 0; curve < 4; ++curve)
+        {
+            const auto out = render (input, sampleRate, [curve] (SunwaveAudioProcessor& p)
+            {
+                setParam (p, params::id::waveOn, 1.0f);
+                setParam (p, params::id::waveCurve, static_cast<float> (curve));
+                setParam (p, params::id::waveDrive, 12.0f);
+            });
+            const auto file = "phase2/wave_" + juce::String (curveNames[curve]) + "_" + name + ".wav";
+            if (! writeWav (outDir.getChildFile (file), out, sampleRate))
+                ++failures;
+            std::cout << file << ": peak " << juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())) << " dBFS\n";
+        }
+    }
+    for (const auto& [name, input] : inputs)
+    {
+        if (name == "chords")
+        {
+            const auto bright = render (input, sampleRate, [] (SunwaveAudioProcessor& p)
+            {
+                setParam (p, params::id::toneOn, 1.0f);
+                setParam (p, params::id::toneSunlight, 4.0f);
+                setParam (p, params::id::toneAir, 3.0f);
+            });
+            const auto warm = render (input, sampleRate, [] (SunwaveAudioProcessor& p)
+            {
+                setParam (p, params::id::toneOn, 1.0f);
+                setParam (p, params::id::toneSunlight, -4.0f);
+            });
+            failures += writeWav (outDir.getChildFile ("phase2/tone_sunlight_bright_chords.wav"), bright, sampleRate) ? 0 : 1;
+            failures += writeWav (outDir.getChildFile ("phase2/tone_sunlight_warm_chords.wav"), warm, sampleRate) ? 0 : 1;
+        }
+        if (name == "pad")
+        {
+            const auto wide = render (input, sampleRate, [] (SunwaveAudioProcessor& p)
+            {
+                setParam (p, params::id::widthOn, 1.0f);
+                setParam (p, params::id::widthAmount, 170.0f);
+            });
+            failures += writeWav (outDir.getChildFile ("phase2/width_170_monobass_pad.wav"), wide, sampleRate) ? 0 : 1;
+        }
     }
 
     std::cout << (failures == 0 ? "renders OK" : "renders FAILED") << " -> " << outDir.getFullPathName() << "\n";

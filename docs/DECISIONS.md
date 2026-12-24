@@ -173,3 +173,89 @@ toma para bloques completos. Lo cubren:
 - un test que compara con el algoritmo original bajo DAZ (con la mutación falla);
 - el escenario de denormales densos del volcado dorado (con la mutación difiere en
   860 bytes).
+
+## D-021 — Sobremuestreo FIR de fase lineal en lugar de IIR · F2 · aceptada por el dueño
+**Medido:** con el IIR polifásico de JUCE (4×, 4.4 muestras de latencia), mezclar la señal
+original con la procesada al 50 % cancela −6 dB a 15 kHz y −15 dB a 18 kHz, por la fase no
+lineal. Con FIR equiripple de fase lineal el error es de 0.00 dB en toda la banda, con un
+rizado de ±0.01 dB.
+
+**Decisión:** FIR de máxima calidad para 2× y 4×. JUCE da 49 y 59.5 muestras de latencia;
+se rellenan con un retardo entero al ritmo sobremuestreado (sin Thiran) hasta **60
+muestras**, que son 1.25 ms a 48 kHz e independientes del sample rate. Con eso la latencia
+es constante (D-004) y entera, y la señal original queda alineada de forma exacta.
+
+## D-022 — Mono Bass como interruptor, activado por defecto · F2 · aceptada por el dueño
+El SPEC pide graves siempre mono por debajo de 120 Hz, pero entonces WIDTH al 100 % no podría
+ser un null exacto (D-001). Se resuelve con un interruptor "Mono Bass", activado por
+defecto, que filtra el side con LR4 a 120 Hz. El null de D-001 se define con Mono Bass
+apagado (o con WIDTH apagado).
+
+## D-023 — Módulos nuevos apagados al cargar · F2 · aceptada por el dueño
+WAVE, TONE y WIDTH arrancan apagados: el plugin recién cargado es transparente (salvo el
+limitador, que solo actúa por encima de −1 dBFS). Los valores de partida se definen con las
+escenas (F6).
+
+## D-024 — Curvas, antialiasing y auto-gain de WAVE · F2 · aceptada
+- **Curvas:** g(u) = (f(u+b) − f(b)) / f′(b), así que el silencio sigue siendo silencio y la
+  ganancia de pequeña señal es 1.
+  - Warm: tanh con asimetría interna (b₀ = 0.35), lo que da armónicos pares.
+  - Round: clip cúbico seguido de un pasa-bajos que baja con el drive
+    (5 kHz × 2^(−drive/12)).
+  - Fold: plegado senoidal.
+  - Glass: Chebyshev T2–T6 con pesos de campana (0.50, −0.30, −0.40, −0.15, 0.25). Los
+    signos se buscaron para controlar el pico: +0.6 dB frente a +4.9 dB si fueran todos
+    positivos.
+- **Glass sin aliasing por construcción:** genera los armónicos desde una copia limitada a
+  fs_os/12 y normalizada por una envolvente con hold, así que el timbre no depende del nivel.
+  El hold se renueva con picos dentro del 0.5 %; antes, con igualdad exacta, la envolvente
+  hacía un diente de sierra cada 20 ms que generaba ruido.
+- **ADAA de primer orden** en Warm, Round y Fold. Mientras Symmetry está en rampa, el bias
+  se actualiza por muestra con ADAA de función variable; antes saltaba cada 64 muestras y
+  producía clicks.
+- **Aliasing medido a 4×** (peor caso con fundamentales primas de 1, 3, 7 y 10 kHz a
+  −6 dBFS):
+
+  | Drive | Warm | Round | Fold | Glass |
+  |---|---|---|---|---|
+  | +12 dB | −55 dB | −68 dB | −83 dB | −87 dB |
+  | +24 dB | −37 dB | −59 dB | −48 dB | −87 dB |
+
+  El test usa estos valores con 3 dB de margen. Warm a +24 dB sobre 3 kHz es casi una onda
+  cuadrada: queda pendiente evaluar ADAA2 o un modo 8× (ROADMAP F9). A 2× con drive alto el
+  aliasing de Fold es fuerte (−13 dB a 7 kHz), por eso 4× es el valor por defecto.
+- **Auto-gain:** una tabla estática generada (`SunwaveBench --gen-autogain`, ruido rosa a
+  −22 dBFS RMS, curva × symmetry × drive) más un ajuste adaptativo feed-forward: RMS de
+  entrada frente a RMS procesado (después del bloqueador de DC y antes de Tone), ventanas de
+  400 ms, enlazado en estéreo, ±6 dB, con 50 ms de suavizado. La tabla sola fallaba en
+  material real (Round +2.2 dB, Warm −3.7 dB); con el ajuste queda dentro de ±1.5 dB en
+  4 curvas × 5 drives × 4 fuentes.
+- **Mezcla interna de WAVE** al ritmo sobremuestreado. Con Mix 0 % el motor se detiene y el
+  bypass del `ModuleSlot` interno da un null exacto alineado con la latencia.
+- **Cambio de factor 2× / 4×:** el motor nuevo se calienta (latencia + 64 muestras,
+  contadas por muestra) y luego hace un crossfade de 30 ms. La latencia no cambia.
+
+## D-025 — Limitador de salida · F2 · aceptada
+- Techo de −0.3 dBFS en pico de muestra, sin lookahead (no añade latencia).
+- Envolvente de pico enlazada en estéreo, con ataque instantáneo y release de 80 ms.
+- Rodilla suave de −1 dBFS al techo: |salida| ≤ techo siempre.
+- Por debajo de la rodilla es bit-exacto. Activado por defecto y apagable, con un fade de
+  30 ms.
+- No limita el pico entre muestras (true peak): queda anotado para la F9.
+
+## D-026 — Invariancia ante la partición de bloques y tiempo musical por slot · F2 · aceptada
+- Las actualizaciones de coeficientes por trozo (WAVE cada 64 muestras sobremuestreadas,
+  TONE cada 16) ocurren en posiciones **absolutas** de muestra.
+- El fade de `ModuleSlot` usa una posición entera: g = pos / longitud. Antes, la fórmula
+  inicio + paso·(i+1) dependía de la partición a nivel de ulp; el cambio es de −134 dB como
+  máximo.
+- Cada slot de la cadena recibe el transporte desplazado hacia atrás por la latencia de los
+  slots anteriores (`atOffset(−upstream)`). Así un efecto sincronizado al tempo después de
+  WAVE cae en el beat exacto cuando el host compensa la latencia.
+- **Comparación con la Fase 1** (`SunwaveBench --dump-dir --shift-automation`, contra
+  222286d):
+  - 10 de 14 escenarios son idénticos byte a byte.
+  - 3 difieren solo a nivel de ulp (≤ −134 dB), por el nuevo fade de `ModuleSlot`.
+  - 1 difiere solo en denormales (1e-40).
+  - Sin el desplazamiento, los escenarios con automatización después de la etapa latente
+    difieren por el corrimiento esperado de 60 muestras.

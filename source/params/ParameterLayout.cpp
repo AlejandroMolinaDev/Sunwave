@@ -35,17 +35,25 @@ namespace
         return text.retainCharacters ("+-.,0123456789").replaceCharacter (',', '.').getFloatValue();
     }
 
+    /** "20.0 kHz" -> 20000, "850 Hz" -> 850, "9.2k" -> 9200 (round-trips formatHertz). */
+    float parseHertz (const juce::String& text)
+    {
+        const float v = parseNumber (text);
+        return text.containsIgnoreCase ("k") ? v * 1000.0f : v;
+    }
+
     std::unique_ptr<juce::AudioParameterFloat> makeFloat (const char* id, const char* name, int version,
                                                           juce::NormalisableRange<float> range, float def,
                                                           const char* label,
-                                                          std::function<juce::String (float)> toText)
+                                                          std::function<juce::String (float)> toText,
+                                                          std::function<float (const juce::String&)> fromText = parseNumber)
     {
         return std::make_unique<juce::AudioParameterFloat> (
             juce::ParameterID { id, version }, name, range, def,
             juce::AudioParameterFloatAttributes()
                 .withLabel (label)
                 .withStringFromValueFunction ([toText] (float v, int) { return toText (v); })
-                .withValueFromStringFunction ([] (const juce::String& t) { return parseNumber (t); }));
+                .withValueFromStringFunction ([fromText] (const juce::String& t) { return fromText (t); }));
     }
 
     std::unique_ptr<juce::AudioParameterBool> makeBool (const char* id, const char* name, bool def)
@@ -93,7 +101,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         juce::NormalisableRange<float> toneRange { range::toneMinHz, range::toneMaxHz, 1.0f };
         toneRange.setSkewForCentre (4472.0f);   // geometric centre of 1-20 kHz
         layout.add (makeFloat (id::waveTone, "Wave Tone", versionPhase2, toneRange, range::toneMaxHz, "Hz",
-                               [] (float v) { return formatHertz (v); }));
+                               [] (float v) { return formatHertz (v); }, parseHertz));
     }
     layout.add (makeFloat (id::waveMorph, "Wave Morph", versionPhase2,
                            { 0.0f, 100.0f, 0.1f }, 0.0f, "%", [] (float v) { return formatPercent (v); }));
