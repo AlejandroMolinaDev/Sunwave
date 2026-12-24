@@ -5,6 +5,10 @@
 #include "midi/MidiState.h"
 #include "modules/io/DryWetMixer.h"
 #include "modules/io/GainStage.h"
+#include "modules/limiter/SoftLimiter.h"
+#include "modules/tone/ToneModule.h"
+#include "modules/wave/WaveModule.h"
+#include "modules/width/WidthModule.h"
 #include "params/ParameterLayout.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -44,6 +48,9 @@ struct UiSnapshot
     std::array<std::atomic<float>, 2> inputPeak {};
     std::array<std::atomic<float>, 2> outputPeak {};
 
+    std::atomic<float> correlation { 1.0f };      // output L/R correlation (-1..+1), ~300 ms
+    std::atomic<bool> waveEngineRunning { false };
+
     static_assert (std::atomic<double>::is_always_lock_free, "UI snapshot must be lock-free");
 };
 
@@ -81,7 +88,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // --- Sunwave ---------------------------------------------------------
-    static constexpr int stateVersion = 1;
+    static constexpr int stateVersion = 2;   // 2: phase-2 parameters + oversampling property
     static constexpr double tailMargin = 1.5;   // SPEC 12: real tail x 1.5
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
@@ -93,6 +100,13 @@ public:
     /** Plugin format actually loaded by the host ("VST3", "AU", "CLAP", "Standalone"). */
     juce::String getFormatName() const;
 
+    /** WAVE oversampling factor, 2 or 4 (not a host parameter, saved in the project state). */
+    int getOversampling() const noexcept { return oversampling.load(); }
+    void setOversampling (int factor) noexcept { oversampling.store (factor <= 2 ? 2 : 4); }
+
+    /** WAVE input frames for the visor (UI thread reads, audio thread writes). */
+    ScopeTap& getWaveScope() noexcept { return wave->scope(); }
+
     /** Editor scale (not a host parameter, saved in the project state). */
     float getUiScale() const noexcept { return uiScale.load(); }
     void setUiScale (float s) noexcept { uiScale.store (s); }
@@ -102,6 +116,8 @@ private:
     void publishTransport (const TransportState& t) noexcept;
     void updateParameterTargets() noexcept;
     void snapParameters() noexcept;
+    void applyModuleSettings (bool snap) noexcept;
+    void updateCorrelation (const juce::AudioBuffer<float>& buffer, int chans, int numSamples) noexcept;
 
     juce::AudioProcessorValueTreeState state;
     params::ParamRefs paramRefs;
@@ -111,6 +127,17 @@ private:
     SignalChain chain;
     GainStage inputGain, outputGain;
     DryWetMixer mixer;
+    SoftLimiter limiter;
+
+    // Chain modules (owned by `chain`, in SPEC order: WAVE ... TONE, WIDTH).
+    wave::WaveModule* wave = nullptr;
+    ToneModule* tone = nullptr;
+    WidthModule* width = nullptr;
+    ModuleSlot* waveSlot = nullptr;
+    ModuleSlot* toneSlot = nullptr;
+    ModuleSlot* widthSlot = nullptr;
+
+    double corrLR = 0.0, corrLL = 0.0, corrRR = 0.0, corrCoeff = 0.99;
 
     int preparedBlockSize = 0;
     int numProcessChannels = 2;
@@ -118,6 +145,7 @@ private:
 
     UiSnapshot ui;
     std::atomic<float> uiScale { 1.0f };
+    std::atomic<int> oversampling { 4 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SunwaveAudioProcessor)
 };

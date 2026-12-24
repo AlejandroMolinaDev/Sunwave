@@ -14,6 +14,7 @@ namespace sunwave
  * Modules are added phase by phase; the order never changes at run time.
  * Slots are built on the message thread (constructor of the processor).
  * All slots share one crossfade scratch buffer: they run one after another.
+ * Each slot gets the transport shifted back by the latency of the slots before it.
  */
 class SignalChain
 {

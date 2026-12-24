@@ -18,21 +18,21 @@ namespace
 {
     constexpr int testLatency = 37;
 
-    juce::AudioBuffer<float> delayed (const juce::AudioBuffer<float>& in, int n)
+    /** Latency of the plugin's own chain (WAVE's constant oversampling latency). */
+    int baseLatency()
     {
-        juce::AudioBuffer<float> out (in.getNumChannels(), in.getNumSamples());
-        out.clear();
-        for (int c = 0; c < in.getNumChannels(); ++c)
-            out.copyFrom (c, n, in, c, 0, in.getNumSamples() - n);
-        return out;
+        TestHost h;
+        return h.proc->getLatencySamples();
     }
+
+    juce::AudioBuffer<float> delayed (const juce::AudioBuffer<float>& in, int n) { return delayedBy (in, n); }
 } // namespace
 
 TEST_CASE ("Chain latency is reported to the host", "[chain][latency]")
 {
     TestHost host;
     host.addModule (std::make_unique<LatencyInvertModule> (testLatency));
-    CHECK (host.proc->getLatencySamples() == testLatency);
+    CHECK (host.proc->getLatencySamples() == baseLatency() + testLatency);
 }
 
 TEST_CASE ("MIX 0 % is a bit-exact null against a latent, inverting wet path", "[chain][null]")
@@ -55,12 +55,12 @@ TEST_CASE ("Measured latency equals reported latency (MIX 100 %)", "[chain][late
     host.addModule (std::make_unique<LatencyInvertModule> (testLatency));
     juce::AudioBuffer<float> buffer (2, 2048);
     buffer.clear();
-    buffer.setSample (0, 100, 1.0f);
+    buffer.setSample (0, 100, 0.5f);   // below the limiter knee
     host.process (buffer);
 
     const float* x = buffer.getReadPointer (0);
     const auto peak = std::min_element (x, x + 2048) - x;   // inverted impulse
-    CHECK (x[peak] == -1.0f);
+    CHECK (x[peak] == -0.5f);
     CHECK (peak - 100 == host.proc->getLatencySamples());
 }
 
@@ -84,12 +84,12 @@ TEST_CASE ("A switched-off latent module keeps the chain latency (constant laten
     slot.setEnabled (false);
     host.prepare (48000.0, 512);
     REQUIRE (slot.getState() == ModuleSlot::State::off);
-    CHECK (host.proc->getLatencySamples() == testLatency);
+    CHECK (host.proc->getLatencySamples() == baseLatency() + testLatency);
 
     const auto input = makeTestSignal (2, 24000);
     auto buffer = input;
     host.process (buffer);
-    CHECK (bitIdentical (buffer, delayed (input, testLatency)));
+    CHECK (bitIdentical (buffer, delayed (input, host.proc->getLatencySamples())));
 }
 
 TEST_CASE ("Switching a latent module on and off is continuous (no comb, no jump)", "[chain][slot]")
@@ -111,7 +111,7 @@ TEST_CASE ("Switching a latent module on and off is continuous (no comb, no jump
     host.processRange (buffer, 24576, 48000 - 24576);
 
     float maxStep = 0.0f;
-    for (int i = testLatency + 1; i < 48000; ++i)
+    for (int i = host.proc->getLatencySamples() + 1; i < 48000; ++i)
         maxStep = std::max (maxStep, std::abs (buffer.getSample (0, i) - buffer.getSample (0, i - 1)));
     // A 0.5 change spread over 1440 samples gives steps of ~0.00035. The module is reset
     // when switched on, so its own delay line starts empty: during its first 37 samples the
@@ -176,11 +176,14 @@ TEST_CASE ("PPQ-driven processing matches across block partitions (sample-accura
         CHECK (maxDiff < 1.0e-6f);
     }
 
-    // And the tremolo really follows the beat: 1 cycle per quarter note at 94 BPM.
+    // And the tremolo really follows the beat: 1 cycle per quarter note at 94 BPM. The module
+    // runs after WAVE (constant latency), so its modulation is aligned with the music once the
+    // host compensates the plugin latency: the peak shows up `latency` samples later in the raw output.
+    const int latency = baseLatency();
     const double samplesPerBeat = 48000.0 * 60.0 / 94.0;
-    const int peak = static_cast<int> (std::round (0.25 * samplesPerBeat));   // ppq 3.25: sin = 1
+    const int peak = latency + static_cast<int> (std::round (0.25 * samplesPerBeat));   // ppq 3.25: sin = 1
     CHECK_THAT (reference.getSample (0, peak), Catch::Matchers::WithinAbs (0.5, 1.0e-4));
-    const int trough = static_cast<int> (std::round (0.75 * samplesPerBeat));
+    const int trough = latency + static_cast<int> (std::round (0.75 * samplesPerBeat));
     CHECK_THAT (reference.getSample (0, trough), Catch::Matchers::WithinAbs (0.0, 1.0e-4));
 }
 

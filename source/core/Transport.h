@@ -61,6 +61,8 @@ struct TransportState
     /**
      * State for a sub-block starting `offset` samples later (used when the processor
      * splits oversized host blocks). ppqAt() stays bit-identical to the unsplit block.
+     * A negative offset gives the musical time of audio delayed by that many samples
+     * (SignalChain uses it so modules after a latent one stay on the beat).
      */
     [[nodiscard]] TransportState atOffset (int offset) const noexcept;
 };

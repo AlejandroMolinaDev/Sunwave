@@ -343,3 +343,42 @@ TEST_CASE ("ModuleSlot: stereo bypass keeps a latent module's delay on both chan
     CHECK (l[0] == 0.0f);
     CHECK (r[3] == 0.0f);
 }
+
+TEST_CASE ("ModuleSlot fades do not depend on the block partition (D-026)", "[core][slot][blocks]")
+{
+    auto run = [] (std::vector<int> sizes)
+    {
+        auto* mod = new InvertModule();
+        ModuleSlot slot { std::unique_ptr<Module> (mod) };
+        slot.prepare ({ 48000.0, 4096, 1 });
+        TransportState transport;
+        MidiState midi;
+        const ProcessContext ctx { transport, midi };
+        std::vector<float> data (6000);
+        for (size_t i = 0; i < data.size(); ++i)
+            data[i] = std::sin (0.01f * static_cast<float> (i));
+        // Toggles at fixed samples (block boundaries in every partition): on at 0, off at 1000, on at 1700.
+        int pos = 0;
+        size_t next = 0;
+        while (pos < 6000)
+        {
+            if (pos == 0) slot.setEnabled (true);
+            if (pos == 1000) slot.setEnabled (false);
+            if (pos == 1700) slot.setEnabled (true);
+            int len = sizes[next++ % sizes.size()];
+            for (int b : { 1000, 1700 })
+                if (pos < b && pos + len > b)
+                    len = b - pos;
+            len = std::min (len, 6000 - pos);
+            float* ptr = data.data() + pos;
+            slot.process ({ &ptr, 1, len }, ctx);
+            pos += len;
+        }
+        return data;
+    };
+    const auto a = run ({ 4096 });
+    const auto b = run ({ 1 });
+    const auto c = run ({ 7, 300, 64, 1, 999 });
+    CHECK (std::memcmp (a.data(), b.data(), sizeof (float) * a.size()) == 0);
+    CHECK (std::memcmp (a.data(), c.data(), sizeof (float) * a.size()) == 0);
+}

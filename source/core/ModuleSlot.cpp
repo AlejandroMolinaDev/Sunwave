@@ -30,7 +30,7 @@ void ModuleSlot::prepare (const ProcessSpec& spec, float* sharedScratch)
         dryScratch = ownScratch.data();
     }
 
-    gainStep = static_cast<float> (1.0 / std::max (1.0, std::round (fadeSeconds * sampleRate)));
+    fadeLength = static_cast<int> (std::max (1.0, std::round (fadeSeconds * sampleRate)));
     module->prepare (spec);
 
     // The bypass path must have the same latency as the module (constant latency, D-004).
@@ -46,7 +46,7 @@ void ModuleSlot::reset() noexcept
 {
     // After a reset the slot jumps straight to the requested state (no fade).
     state = enabledTarget ? State::on : State::off;
-    gain = enabledTarget ? 1.0f : 0.0f;
+    fadePos = enabledTarget ? fadeLength : 0;
     tailSamplesLeft = 0;
     dryDelay.reset();
     module->reset();
@@ -60,7 +60,7 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
         if (state == State::off)
         {
             module->reset();
-            gain = 0.0f;
+            fadePos = 0;
             state = State::fadingIn;
         }
         else if (state == State::fadingOut || state == State::tail)
@@ -107,14 +107,20 @@ void ModuleSlot::crossfade (const AudioView& io, const ProcessContext& ctx) noex
     for (int c = 0; c < chans; ++c)
         dryDelay.process (c, io.channel (c), dryScratch + c * maxBlock, n);
 
-    const float direction = state == State::fadingIn ? gainStep : (state == State::fadingOut ? -gainStep : 0.0f);
-    const float startGain = gain;
+    // The fade position is an integer sample count (0 .. fadeLength) and the gain is pos / length:
+    // the same gain for the same sample whatever the host's block partition (D-026).
+    const int direction = state == State::fadingIn ? 1 : (state == State::fadingOut ? -1 : 0);
+    const int startPos = fadePos;
+    const int length = fadeLength;
 
     // Fade gain of sample i of this block (computed once per sample, shared by all channels).
-    auto fillGains = [startGain, direction] (float* g, int first, int len) noexcept
+    auto fillGains = [startPos, direction, length] (float* g, int first, int len) noexcept
     {
         for (int j = 0; j < len; ++j)
-            g[j] = std::clamp (startGain + direction * static_cast<float> (first + j + 1), 0.0f, 1.0f);
+        {
+            const int pos = std::clamp (startPos + direction * (first + j + 1), 0, length);
+            g[j] = static_cast<float> (pos) / static_cast<float> (length);
+        }
     };
 
     const bool tailModule = module->hasTail();
@@ -165,16 +171,14 @@ void ModuleSlot::crossfade (const AudioView& io, const ProcessContext& ctx) noex
         }
     }
 
-    gain = std::clamp (startGain + direction * static_cast<float> (n), 0.0f, 1.0f);   // == gain of sample n - 1
+    fadePos = std::clamp (startPos + direction * n, 0, length);   // position of sample n - 1
 
-    if (state == State::fadingIn && gain >= 1.0f)
+    if (state == State::fadingIn && fadePos == length)
     {
-        gain = 1.0f;
         state = State::on;
     }
-    else if (state == State::fadingOut && gain <= 0.0f)
+    else if (state == State::fadingOut && fadePos == 0)
     {
-        gain = 0.0f;
         if (tailModule)
         {
             state = State::tail;

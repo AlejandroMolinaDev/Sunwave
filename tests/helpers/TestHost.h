@@ -165,6 +165,17 @@ inline juce::AudioBuffer<float> makeTestSignal (int numChannels, int numSamples,
     return b;
 }
 
+/** `in` delayed by n samples (zeros first), same length: the expected output of a latent null. */
+inline juce::AudioBuffer<float> delayedBy (const juce::AudioBuffer<float>& in, int n)
+{
+    juce::AudioBuffer<float> out (in.getNumChannels(), in.getNumSamples());
+    out.clear();
+    if (n < in.getNumSamples())
+        for (int c = 0; c < in.getNumChannels(); ++c)
+            out.copyFrom (c, n, in, c, 0, in.getNumSamples() - n);
+    return out;
+}
+
 inline bool bitIdentical (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
 {
     if (a.getNumChannels() != b.getNumChannels() || a.getNumSamples() != b.getNumSamples())

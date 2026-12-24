@@ -14,6 +14,11 @@
 #include "helpers/TestModules.h"
 #include "params/ParamIDs.h"
 
+#if __has_include("modules/wave/WaveEngine.h")
+ #include "modules/wave/WaveEngine.h"
+ #define SUNWAVE_HAS_WAVE 1
+#endif
+
 #include <juce_events/juce_events.h>
 
 #include <algorithm>
@@ -179,6 +184,8 @@ namespace
     }
 
     /** Renders one scenario through a fresh processor. Returns numOut channels. */
+    bool shiftAutomationByLatency = false;   // --shift-automation
+
     juce::AudioBuffer<float> renderScenario (const Scenario& sc)
     {
         TestHost host (sc.numIn, sc.numOut, sc.sampleRate, sc.preparedBlock);
@@ -191,6 +198,7 @@ namespace
             host.playHead.loopEnd = 4.0;
         }
 
+        const int pluginLatency = host.proc->getLatencySamples();   // latency of the plugin's own chain
         std::vector<ModuleSlot*> slots;
         if (sc.latentModule > 0)
             slots.push_back (&host.addModule (std::make_unique<LatencyInvertModule> (sc.latentModule)));
@@ -208,13 +216,44 @@ namespace
         host.setParam (id::inputGain, sc.inputDb);
         host.setParam (id::outputGain, sc.outputDb);
         host.setParam (id::mix, sc.mixPercent);
+        // Phase-1 regression: the phase-2 output limiter (if this build has it) is switched off,
+        // all phase-2 modules default to off.
+        if (auto* lim = host.proc->getState().getParameter ("limiter_on"))
+            lim->setValueNotifyingHost (0.0f);
         host.prepare (sc.sampleRate, sc.preparedBlock);   // snap smoothers to the initial values
 
+        // The output is latency-compensated (phase 2 has a constant latency, phase 1 had none):
+        // the input is padded with `latency` zeros and the first `latency` output samples dropped.
+        const int latency = host.proc->getLatencySamples();
+        const int totalLength = sc.lengthSamples + latency;
         const auto input = makeInput (sc);
-        juce::AudioBuffer<float> io (juce::jmax (sc.numIn, sc.numOut), sc.lengthSamples);
+        juce::AudioBuffer<float> io (juce::jmax (sc.numIn, sc.numOut), totalLength);
         io.clear();
         for (int c = 0; c < sc.numIn; ++c)
             io.copyFrom (c, 0, input, c, 0, sc.lengthSamples);
+
+        // Automation timing: an event acts on the audio that is at its stage at that moment. With a
+        // latent stage upstream that audio entered earlier, so for the phase-1 comparison every event
+        // is moved later by the latency in front of its stage (INPUT: 0; a test module: the plugin
+        // latency plus the test modules before it; MIX / OUTPUT: the total latency).
+        std::vector<Automation> automation = sc.automation;
+        if (shiftAutomationByLatency)
+            for (auto& a : automation)
+            {
+                int shift = 0;
+                if (a.param == nullptr)
+                {
+                    shift = pluginLatency;
+                    for (int k = 0; k < a.slot && k < static_cast<int> (slots.size()); ++k)
+                        shift += slots[static_cast<size_t> (k)]->latencySamples();
+                }
+                else if (std::string (a.param) != id::inputGain)
+                {
+                    shift = latency;
+                }
+                a.atSample += shift;
+            }
+        std::stable_sort (automation.begin(), automation.end(), [] (const Automation& x, const Automation& y) { return x.atSample < y.atSample; });
 
         std::mt19937 rng (777);
         std::uniform_int_distribution<int> dist (juce::jmax (1, sc.minBlock), juce::jmax (1, sc.maxBlock));
@@ -224,17 +263,17 @@ namespace
 
         int pos = 0;
         size_t next = 0;
-        while (pos < sc.lengthSamples)
+        while (pos < totalLength)
         {
-            int end = sc.lengthSamples;
-            if (next < sc.automation.size())
-                end = juce::jmin (end, sc.automation[next].atSample);
+            int end = totalLength;
+            if (next < automation.size())
+                end = juce::jmin (end, automation[next].atSample);
             if (end > pos)
                 host.processRange (io, pos, end - pos, sizes);
             pos = end;
-            while (next < sc.automation.size() && sc.automation[next].atSample <= pos)
+            while (next < automation.size() && automation[next].atSample <= pos)
             {
-                const auto& a = sc.automation[next++];
+                const auto& a = automation[next++];
                 if (a.param != nullptr)
                     host.setParam (a.param, a.value);
                 else if (a.slot < static_cast<int> (slots.size()))
@@ -244,8 +283,25 @@ namespace
 
         juce::AudioBuffer<float> out (sc.numOut, sc.lengthSamples);
         for (int c = 0; c < sc.numOut; ++c)
-            out.copyFrom (c, 0, io, c, 0, sc.lengthSamples);
+            out.copyFrom (c, 0, io, c, latency, sc.lengthSamples);
         return out;
+    }
+
+    /** One raw float32 file per scenario in `dir` (for per-scenario comparisons). */
+    int dumpDir (const std::string& dir)
+    {
+        juce::File d = juce::File::getCurrentWorkingDirectory().getChildFile (dir);
+        d.createDirectory();
+        for (const auto& sc : regressionScenarios())
+        {
+            const auto out = renderScenario (sc);
+            std::ofstream f (d.getChildFile (sc.name + ".f32").getFullPathName().toStdString(), std::ios::binary);
+            for (int c = 0; c < out.getNumChannels(); ++c)
+                f.write (reinterpret_cast<const char*> (out.getReadPointer (c)),
+                         static_cast<std::streamsize> (sizeof (float) * static_cast<size_t> (out.getNumSamples())));
+        }
+        std::cout << "dumped " << regressionScenarios().size() << " scenarios to " << d.getFullPathName() << "\n";
+        return 0;
     }
 
     int dump (const std::string& path)
@@ -354,12 +410,133 @@ namespace
     }
 } // namespace
 
+#if SUNWAVE_HAS_WAVE
+// ---------------------------------------------------------------------- auto-gain calibration
+namespace
+{
+    /** Deterministic pink noise (Paul Kellet's filter on seeded white noise), scaled to `rmsDb`. */
+    std::vector<float> pinkNoise (int n, double rmsDb, unsigned seed)
+    {
+        std::mt19937 rng (seed);
+        std::uniform_real_distribution<double> white (-1.0, 1.0);
+        double b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        std::vector<double> v (static_cast<size_t> (n));
+        double sum = 0.0;
+        for (auto& x : v)
+        {
+            const double w = white (rng);
+            b0 = 0.99886 * b0 + w * 0.0555179;
+            b1 = 0.99332 * b1 + w * 0.0750759;
+            b2 = 0.96900 * b2 + w * 0.1538520;
+            b3 = 0.86650 * b3 + w * 0.3104856;
+            b4 = 0.55000 * b4 + w * 0.5329522;
+            b5 = -0.7616 * b5 - w * 0.0168980;
+            x = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362;
+            b6 = w * 0.115926;
+            sum += x * x;
+        }
+        const double scale = std::pow (10.0, rmsDb / 20.0) / std::sqrt (sum / n);
+        std::vector<float> out (static_cast<size_t> (n));
+        for (size_t i = 0; i < out.size(); ++i)
+            out[i] = static_cast<float> (v[i] * scale);
+        return out;
+    }
+
+    int genAutoGain (const std::string& path)
+    {
+        constexpr double sr = 48000.0;
+        constexpr int n = 72000, skipN = 12000, block = 512;
+        const auto noise = pinkNoise (n, -22.0, 2024);
+        double inSum = 0.0;
+        for (int i = skipN; i < n; ++i)
+            inSum += static_cast<double> (noise[static_cast<size_t> (i)]) * noise[static_cast<size_t> (i)];
+        const double rmsIn = std::sqrt (inSum / (n - skipN));
+
+        const char* names[] = { "Warm", "Round", "Fold", "Glass" };
+        std::string body;
+        for (int c = 0; c < 4; ++c)
+        {
+            body += "    { // " + std::string (names[c]) + "\n";
+            for (int si = 0; si < 9; ++si)
+            {
+                body += "        { ";
+                for (int d = 0; d < 25; ++d)
+                {
+                    wave::WaveEngine e;
+                    wave::WaveSettings ws;
+                    ws.curve = static_cast<wave::Curve> (c);
+                    ws.driveDb = d;
+                    ws.symmetry = -1.0 + 0.25 * si;
+                    ws.autoGain = false;
+                    e.snapToSettings (ws);
+                    e.prepare (sr, block, 1, 2);
+                    std::vector<float> buf (noise);
+                    for (int pos = 0; pos < n; pos += block)
+                    {
+                        float* ch[] = { buf.data() + pos };
+                        e.process ({ ch, 1, std::min (block, n - pos) });
+                    }
+                    const int lat = static_cast<int> (std::ceil (e.filterLatency() - 1.0e-9));
+                    double outSum = 0.0;
+                    for (int i = skipN + lat; i < n; ++i)
+                        outSum += static_cast<double> (buf[static_cast<size_t> (i)]) * buf[static_cast<size_t> (i)];
+                    const double rmsOut = std::sqrt (outSum / (n - skipN - lat));
+                    char num[32];
+                    std::snprintf (num, sizeof (num), "%.5ff%s", rmsIn / std::max (rmsOut, 1.0e-12), d < 24 ? ", " : "");
+                    body += num;
+                }
+                body += si < 8 ? " },\n" : " }\n";
+            }
+            body += c < 3 ? "    },\n" : "    }\n";
+            std::cout << "calibrated " << names[c] << "\n";
+        }
+
+        std::ofstream f (path);
+        f << "#pragma once\n"
+             "// GENERATED by `SunwaveBench --gen-autogain <this file>` (tools/bench). Do not edit by hand.\n"
+             "// Linear gain that brings each curve's output back to the input RMS for deterministic pink\n"
+             "// noise at -22 dBFS RMS (crest factor close to synth material), 4x oversampling, 48 kHz.\n"
+             "#include \"modules/wave/WaveShapers.h\"\n\n#include <algorithm>\n\n"
+             "namespace sunwave::wave::autogain\n{\n\n"
+             "inline constexpr int numDrive = 25;    // 0 .. 24 dB in 1 dB steps\n"
+             "inline constexpr int numSymmetry = 9;  // -1 .. +1 in 0.25 steps\n\n"
+             "// table[curve][symmetry][drive]\n"
+             "inline constexpr float table[numCurves][numSymmetry][numDrive] = {\n"
+          << body
+          << "};\n\ninline constexpr bool isProvisional() noexcept { return false; }\n\n"
+             "/** Bilinear lookup over drive (dB) and symmetry. */\n"
+             "inline double lookup (Curve c, double driveDb, double symmetry) noexcept\n{\n"
+             "    const double dp = std::clamp (driveDb, 0.0, static_cast<double> (numDrive - 1));\n"
+             "    const double sp = std::clamp ((symmetry + 1.0) * 4.0, 0.0, static_cast<double> (numSymmetry - 1));\n"
+             "    const int d0 = std::min (static_cast<int> (dp), numDrive - 2);\n"
+             "    const int s0 = std::min (static_cast<int> (sp), numSymmetry - 2);\n"
+             "    const double fd = dp - d0, fs = sp - s0;\n"
+             "    const auto& t = table[static_cast<int> (c)];\n"
+             "    const double a = t[s0][d0] + (t[s0][d0 + 1] - t[s0][d0]) * fd;\n"
+             "    const double b = t[s0 + 1][d0] + (t[s0 + 1][d0 + 1] - t[s0 + 1][d0]) * fd;\n"
+             "    return a + (b - a) * fs;\n}\n\n"
+             "} // namespace sunwave::wave::autogain\n";
+        std::cout << "wrote " << path << "\n";
+        return 0;
+    }
+} // namespace
+#endif
+
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+    for (int i = 1; i < argc; ++i)
+        if (std::string (argv[i]) == "--shift-automation")
+            shiftAutomationByLatency = true;
     const std::string mode = argc > 1 ? argv[1] : "--bench";
     if (mode == "--dump" && argc > 2)
         return dump (argv[2]);
+    if (mode == "--dump-dir" && argc > 2)
+        return dumpDir (argv[2]);
+#if SUNWAVE_HAS_WAVE
+    if (mode == "--gen-autogain" && argc > 2)
+        return genAutoGain (argv[2]);
+#endif
     if (mode == "--bench")
         return bench (argc > 2 ? std::atof (argv[2]) : 20.0);
     std::cerr << "usage: SunwaveBench --bench [seconds] | --dump <file>\n";

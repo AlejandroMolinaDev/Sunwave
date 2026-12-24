@@ -24,8 +24,25 @@ void SignalChain::reset() noexcept
 
 void SignalChain::process (const AudioView& io, const ProcessContext& ctx) noexcept
 {
+    // Each slot sees the musical time of the audio it is actually processing: the audio reaching
+    // slot k left the input `upstream` samples ago (latency of the slots before it), so its PPQ is
+    // shifted back by that much. After the host's delay compensation a tempo-synced effect then
+    // lands exactly on the beat (SPEC 13: sync at the exact sample).
+    int upstream = 0;
     for (auto& s : slots)
-        s->process (io, ctx);
+    {
+        if (upstream == 0)
+        {
+            s->process (io, ctx);
+        }
+        else
+        {
+            const TransportState shifted = ctx.transport.atOffset (-upstream);
+            const ProcessContext slotCtx { shifted, ctx.midi };
+            s->process (io, slotCtx);
+        }
+        upstream += s->latencySamples();
+    }
 }
 
 int SignalChain::latencySamples() const noexcept

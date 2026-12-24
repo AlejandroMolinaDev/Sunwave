@@ -43,13 +43,26 @@ TEST_CASE ("MIDI input is declared (needed for ISLAND MIDI mode)", "[processor][
     CHECK_FALSE (p.isMidiEffect());
 }
 
-TEST_CASE ("Default parameters are a bit-exact pass-through", "[processor][null]")
+TEST_CASE ("Default parameters are a bit-exact pass-through (delayed by the constant latency)", "[processor][null]")
 {
     TestHost host;
     const auto input = makeTestSignal (2, 48000);
     auto buffer = input;
     host.process (buffer);
-    CHECK (bitIdentical (buffer, input));
+    CHECK (bitIdentical (buffer, delayedBy (input, host.proc->getLatencySamples())));
+}
+
+TEST_CASE ("Latency is constant (D-004) and comes from the WAVE oversampling", "[processor][latency]")
+{
+    TestHost host;
+    const int latency = host.proc->getLatencySamples();
+    CHECK (latency > 0);
+    CHECK (latency <= 64);   // linear-phase FIR 4x: 59.5 samples padded to 60 (D-021)
+    host.proc->setOversampling (2);
+    host.prepare (48000.0, 512);
+    CHECK (host.proc->getLatencySamples() == latency);
+    host.prepare (96000.0, 128);
+    CHECK (host.proc->getLatencySamples() == latency);
 }
 
 TEST_CASE ("MIX 0 % is a bit-exact null (dry aligned with latency)", "[processor][null]")
@@ -73,8 +86,7 @@ TEST_CASE ("MIX 0 % is a bit-exact null (dry aligned with latency)", "[processor
             expected.copyFrom (1, 0, mono, 0, 0, 48000);   // mono > stereo duplicates the input
 
         host.process (buffer);
-        REQUIRE (host.proc->getLatencySamples() == 0);
-        CHECK (bitIdentical (buffer, expected));
+        CHECK (bitIdentical (buffer, delayedBy (expected, host.proc->getLatencySamples())));
     }
 }
 
@@ -117,6 +129,8 @@ TEST_CASE ("Input and output gain stack around the mix", "[processor][gain]")
 TEST_CASE ("Parameter steps are smoothed (no clicks)", "[processor][smoothing]")
 {
     TestHost host;
+    host.setParam (id::limiterOn, 0.0f);   // the ramp goes above 0 dBFS on purpose
+    host.proc->prepareToPlay (48000.0, 512);
     juce::AudioBuffer<float> buffer (2, 9600);
     for (int c = 0; c < 2; ++c)
         juce::FloatVectorOperations::fill (buffer.getWritePointer (c), 0.1f, 9600);
@@ -125,8 +139,9 @@ TEST_CASE ("Parameter steps are smoothed (no clicks)", "[processor][smoothing]")
     host.setParam (id::inputGain, 24.0f);
     host.process (buffer);
 
+    // The DC input reaches the output after the constant latency: scan from there on.
     float maxStep = 0.0f;
-    for (int i = 1; i < buffer.getNumSamples(); ++i)
+    for (int i = host.proc->getLatencySamples() + 1; i < buffer.getNumSamples(); ++i)
         maxStep = juce::jmax (maxStep, std::abs (buffer.getSample (0, i) - buffer.getSample (0, i - 1)));
 
     const float finalValue = 0.1f * juce::Decibels::decibelsToGain (24.0f);
@@ -141,11 +156,11 @@ TEST_CASE ("Reported latency equals measured latency", "[processor][latency]")
     host.setParam (id::mix, 100.0f);
     juce::AudioBuffer<float> buffer (2, 2048);
     buffer.clear();
-    buffer.setSample (0, 100, 1.0f);
-    buffer.setSample (1, 100, 1.0f);
+    buffer.setSample (0, 100, 0.5f);   // below the limiter knee
+    buffer.setSample (1, 100, 0.5f);
     host.process (buffer);
 
-    const int measured = juce::findMaximum (buffer.getReadPointer (0), 2048) == 1.0f
+    const int measured = juce::findMaximum (buffer.getReadPointer (0), 2048) == 0.5f
                            ? static_cast<int> (std::max_element (buffer.getReadPointer (0), buffer.getReadPointer (0) + 2048)
                                                - buffer.getReadPointer (0)) - 100
                            : -1;
@@ -186,7 +201,7 @@ TEST_CASE ("Sample-rate changes on the fly (44.1 > 192 > 48 kHz)", "[processor][
         const auto input = makeTestSignal (2, static_cast<int> (sr / 2), sr);
         auto buffer = input;
         host.process (buffer);
-        CHECK (bitIdentical (buffer, input));
+        CHECK (bitIdentical (buffer, delayedBy (input, host.proc->getLatencySamples())));
     }
 }
 

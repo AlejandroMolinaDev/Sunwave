@@ -11,6 +11,7 @@ namespace
     const juce::Identifier stateType { "SunwaveState" };
     const juce::Identifier stateVersionId { "stateVersion" };
     const juce::Identifier uiScaleId { "uiScale" };
+    const juce::Identifier oversamplingId { "oversampling" };
 
     void storeMax (std::atomic<float>& target, float value) noexcept
     {
@@ -37,7 +38,22 @@ SunwaveAudioProcessor::SunwaveAudioProcessor()
       state (*this, nullptr, stateType, params::createLayout()),
       paramRefs (state)
 {
-    // Effect modules are added to `chain` phase by phase (WAVE in phase 2...).
+    // Fixed chain order (SPEC 6). Later phases insert their modules between WAVE and TONE.
+    {
+        auto m = std::make_unique<wave::WaveModule>();
+        wave = m.get();
+        waveSlot = &chain.add (std::move (m));
+    }
+    {
+        auto m = std::make_unique<ToneModule>();
+        tone = m.get();
+        toneSlot = &chain.add (std::move (m));
+    }
+    {
+        auto m = std::make_unique<WidthModule>();
+        width = m.get();
+        widthSlot = &chain.add (std::move (m));
+    }
 }
 
 bool SunwaveAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -58,7 +74,12 @@ void SunwaveAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     numProcessChannels = juce::jlimit (1, 2, getTotalNumOutputChannels());
 
     const ProcessSpec spec { sampleRate, preparedBlockSize, numProcessChannels };
+    applyModuleSettings (true);   // slots start in the requested on/off state, modules with their values
     chain.prepare (spec);
+    applyModuleSettings (true);
+    limiter.prepare (sampleRate);
+    corrLR = corrLL = corrRR = 0.0;
+    corrCoeff = std::exp (-1.0 / (0.3 * sampleRate));   // ~300 ms correlation window
 
     const int latency = chain.latencySamples();
     inputGain.prepare (sampleRate);
@@ -79,6 +100,7 @@ void SunwaveAudioProcessor::reset()
     // Called by hosts when playback stops/restarts processing: clear delay lines and tails.
     chain.reset();
     mixer.reset();
+    limiter.reset();
     transport.reset();
     midiState.allNotesOff();
     snapParameters();
@@ -94,6 +116,7 @@ void SunwaveAudioProcessor::snapParameters() noexcept
     inputGain.snapToDb (paramRefs.inputGainDb->load());
     outputGain.snapToDb (paramRefs.outputGainDb->load());
     mixer.snapMix (mixFromPercent (paramRefs.mixPercent->load()));
+    applyModuleSettings (true);
 }
 
 void SunwaveAudioProcessor::updateParameterTargets() noexcept
@@ -101,6 +124,67 @@ void SunwaveAudioProcessor::updateParameterTargets() noexcept
     inputGain.setTargetDb (paramRefs.inputGainDb->load());
     outputGain.setTargetDb (paramRefs.outputGainDb->load());
     mixer.setTargetMix (mixFromPercent (paramRefs.mixPercent->load()));
+    applyModuleSettings (false);
+}
+
+void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
+{
+    const auto& p = paramRefs;
+    auto on = [] (std::atomic<float>* a) { return a->load (std::memory_order_relaxed) > 0.5f; };
+
+    wave::WaveSettings ws;
+    ws.curve = static_cast<wave::Curve> (juce::jlimit (0, wave::numCurves - 1, juce::roundToInt (p.waveCurve->load())));
+    ws.driveDb = p.waveDriveDb->load();
+    ws.symmetry = p.waveSymmetry->load();
+    ws.toneHz = p.waveToneHz->load();
+    ws.morph = p.waveMorphPercent->load() * 0.01;
+    ws.mix = mixFromPercent (p.waveMixPercent->load());
+    ws.autoGain = on (p.waveAutoGain);
+    wave->setOversamplingFactorLog2 (oversampling.load (std::memory_order_relaxed) <= 2 ? 1 : 2);
+
+    waveSlot->setEnabled (on (p.waveOn));
+    toneSlot->setEnabled (on (p.toneOn));
+    widthSlot->setEnabled (on (p.widthOn));
+
+    if (snap)
+    {
+        wave->snapToSettings (ws);
+        tone->snapGains (p.toneSunlightDb->load(), p.toneAirDb->load());
+        width->snapSettings (p.widthPercent->load(), on (p.widthMonoBass));
+        limiter.snapEnabled (on (p.limiterOn));
+    }
+    else
+    {
+        wave->setSettings (ws);
+        tone->setGains (p.toneSunlightDb->load(), p.toneAirDb->load());
+        width->setSettings (p.widthPercent->load(), on (p.widthMonoBass));
+        limiter.setEnabled (on (p.limiterOn));
+    }
+}
+
+void SunwaveAudioProcessor::updateCorrelation (const juce::AudioBuffer<float>& buffer, int chans, int numSamples) noexcept
+{
+    if (chans < 2 || numSamples <= 0)
+    {
+        ui.correlation.store (1.0f, std::memory_order_relaxed);
+        return;
+    }
+    const float* l = buffer.getReadPointer (0);
+    const float* r = buffer.getReadPointer (1);
+    double lr = 0.0, ll = 0.0, rr = 0.0;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        lr += static_cast<double> (l[i]) * r[i];
+        ll += static_cast<double> (l[i]) * l[i];
+        rr += static_cast<double> (r[i]) * r[i];
+    }
+    // One-pole smoothing per block, ~300 ms whatever the block size.
+    const double a = std::pow (corrCoeff, static_cast<double> (numSamples));
+    corrLR = a * corrLR + lr;
+    corrLL = a * corrLL + ll;
+    corrRR = a * corrRR + rr;
+    const double den = std::sqrt (corrLL * corrRR);
+    ui.correlation.store (den > 1.0e-12 ? static_cast<float> (corrLR / den) : 1.0f, std::memory_order_relaxed);
 }
 
 void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -157,6 +241,9 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     for (int c = 0; c < chans; ++c)
         storeMax (ui.outputPeak[static_cast<size_t> (c)], sanitizeAndPeak (buffer.getWritePointer (c), numSamples));
 
+    updateCorrelation (buffer, chans, numSamples);
+    ui.waveEngineRunning.store (waveSlot->isProcessing() && wave->engineRunning(), std::memory_order_relaxed);
+
     ui.lastBlockSize.store (numSamples, std::memory_order_relaxed);
     ui.lastNote.store (midiState.lastNote(), std::memory_order_relaxed);
     ui.lastVelocity.store (midiState.lastVelocity(), std::memory_order_relaxed);
@@ -172,7 +259,7 @@ void SunwaveAudioProcessor::processChunk (const AudioView& io, const ProcessCont
     mixer.pushDry (io);         // dry is taken after INPUT (INPUT trims the whole plugin)
     chain.process (io, ctx);
     mixer.mix (io);
-    // TODO(phase 2): soft output limiter (ceiling -0.3 dBFS) goes here, before OUTPUT.
+    limiter.process (io);       // safety ceiling -0.3 dBFS, transparent below -1 dBFS
     outputGain.process (io);
 }
 
@@ -209,6 +296,7 @@ void SunwaveAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto tree = state.copyState();
     tree.setProperty (stateVersionId, stateVersion, nullptr);
     tree.setProperty (uiScaleId, static_cast<double> (uiScale.load()), nullptr);
+    tree.setProperty (oversamplingId, oversampling.load(), nullptr);
     if (const auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -222,6 +310,7 @@ void SunwaveAudioProcessor::setStateInformation (const void* data, int sizeInByt
     auto tree = juce::ValueTree::fromXml (*xml);
     // Future versions migrate older states here (tree[stateVersionId] < stateVersion).
     uiScale.store (juce::jlimit (0.75f, 2.0f, static_cast<float> (static_cast<double> (tree.getProperty (uiScaleId, 1.0)))));
+    setOversampling (static_cast<int> (tree.getProperty (oversamplingId, 4)));
     state.replaceState (tree);
 }
 

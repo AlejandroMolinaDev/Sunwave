@@ -165,13 +165,14 @@ private:
 
 /**
  * Scalar model of ModuleSlot for non-tail modules that are either "* -0.5"
- * (latency 0) or "delay by N and invert" (latency N).
+ * (latency 0) or "delay by N and invert" (latency N). Fade gain = integer position / length
+ * (D-026, block-partition independent; it replaced start + step * (i + 1) in phase 2).
  */
 struct ReferenceSlot
 {
     ReferenceSlot (double sampleRate, int latencyToUse, int channelsToUse)
         : latency (latencyToUse), channels (channelsToUse),
-          step (static_cast<float> (1.0 / std::round (0.030 * sampleRate)))
+          length (static_cast<int> (std::round (0.030 * sampleRate)))
     {
         for (int c = 0; c < 2; ++c)
             dry[static_cast<size_t> (c)].delay = moduleLine[static_cast<size_t> (c)].delay = latency;
@@ -182,7 +183,7 @@ struct ReferenceSlot
     void reset()
     {
         state = enabled ? State::on : State::off;
-        gain = enabled ? 1.0f : 0.0f;
+        fadePos = enabled ? length : 0;
         for (auto& d : dry)
             d.reset();
         for (auto& m : moduleLine)
@@ -197,7 +198,7 @@ struct ReferenceSlot
             {
                 for (auto& m : moduleLine)
                     m.reset();
-                gain = 0.0f;
+                fadePos = 0;
                 state = State::fadingIn;
             }
             else if (state == State::fadingOut)
@@ -208,12 +209,10 @@ struct ReferenceSlot
 
         const bool moduleRuns = state != State::off;
         const bool fading = state == State::fadingIn || state == State::fadingOut;
-        const float direction = state == State::fadingIn ? step : -step;
-        const float startGain = gain;
-        auto gainAt = [&] (int i)
-        {
-            return std::clamp (startGain + direction * static_cast<float> (i + 1), 0.0f, 1.0f);
-        };
+        const int direction = state == State::fadingIn ? 1 : -1;
+        const int startPos = fadePos;
+        auto posAt = [&] (int i) { return std::clamp (startPos + direction * (i + 1), 0, length); };
+        auto gainAt = [&] (int i) { return static_cast<float> (posAt (i)) / static_cast<float> (length); };
 
         if (moduleRuns)
             ++moduleCalls;
@@ -242,17 +241,17 @@ struct ReferenceSlot
 
         if (fading)
         {
-            gain = gainAt (n - 1);
-            if (state == State::fadingIn && gain >= 1.0f)
+            fadePos = posAt (n - 1);
+            if (state == State::fadingIn && fadePos == length)
                 state = State::on;
-            else if (state == State::fadingOut && gain <= 0.0f)
+            else if (state == State::fadingOut && fadePos == 0)
                 state = State::off;
         }
     }
 
     int latency, channels;
-    float step;
-    float gain = 0.0f;
+    int length;
+    int fadePos = 0;
     bool enabled = false;
     State state = State::off;
     int moduleCalls = 0;
