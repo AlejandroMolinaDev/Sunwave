@@ -4,6 +4,7 @@
 #include "modules/shore/ShoreModule.h"
 #include "modules/tide/TideLfo.h"
 #include "params/ParamIDs.h"
+#include "presets/FactoryPresets.h"
 
 #include <cmath>
 #include <functional>
@@ -251,6 +252,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     addFloat (id::islandSpread, "Island Spread", percent, 50.0f, "%", formatPercent);
     addFloat (id::islandMix, "Island Mix", percent, 35.0f, "%", formatPercent);
 
+    // --- Phase 6 ------------------------------------------------------------
+    version = versionPhase6;
+    juce::StringArray sceneNames { "None" };
+    for (const auto& s : presets::factoryScenes())
+        sceneNames.add (s.name);
+    addChoice (id::source, "Source", { "Pluck", "Keys", "Pad", "Lead", "Guitar", "Vocal" }, 0);
+    addChoice (id::scene, "Scene", sceneNames, 0);
+    addFloat (id::summer, "Summer", percent, 100.0f, "%", formatPercent);
+    addFloat (id::sunset, "Sunset", percent, 0.0f, "%", formatPercent);
+
+    addSwitch (id::seaOn, "Sea On", false);
+    addFloat (id::seaLevel, "Sea Level", { -60.0f, -12.0f, 0.1f }, -30.0f, "dB", plainDecibels);
+    addFloat (id::seaBalance, "Sea Waves/Wind", percent, 30.0f, "%", formatPercent);
+    addSwitch (id::seaSync, "Sea Sync", false);
+    addFloat (id::seaTime, "Sea Wave Time", { 4.0f, 20.0f, 0.01f }, 8.0f, "s", formatSeconds);
+    addChoice (id::seaBars, "Sea Wave Bars", { "1 bar", "2 bars", "4 bars" }, 1);
+    addFloat (id::seaDistance, "Sea Distance", percent, 40.0f, "%", formatPercent);
+    addFloat (id::seaWidth, "Sea Width", percent, 70.0f, "%", formatPercent);
+    addFloat (id::seaDuck, "Sea Duck", { 0.0f, 18.0f, 0.1f }, 6.0f, "dB", plainDecibels);
+
     return layout;
 }
 
@@ -329,7 +350,20 @@ ParamRefs::ParamRefs (juce::AudioProcessorValueTreeState& state)
       islandBrightness (state.getRawParameterValue (id::islandBrightness)),
       islandOctave (state.getRawParameterValue (id::islandOctave)),
       islandSpread (state.getRawParameterValue (id::islandSpread)),
-      islandMix (state.getRawParameterValue (id::islandMix))
+      islandMix (state.getRawParameterValue (id::islandMix)),
+      source (state.getRawParameterValue (id::source)),
+      scene (state.getRawParameterValue (id::scene)),
+      summer (state.getRawParameterValue (id::summer)),
+      sunset (state.getRawParameterValue (id::sunset)),
+      seaOn (state.getRawParameterValue (id::seaOn)),
+      seaLevel (state.getRawParameterValue (id::seaLevel)),
+      seaBalance (state.getRawParameterValue (id::seaBalance)),
+      seaSync (state.getRawParameterValue (id::seaSync)),
+      seaTime (state.getRawParameterValue (id::seaTime)),
+      seaBars (state.getRawParameterValue (id::seaBars)),
+      seaDistance (state.getRawParameterValue (id::seaDistance)),
+      seaWidth (state.getRawParameterValue (id::seaWidth)),
+      seaDuck (state.getRawParameterValue (id::seaDuck))
 {
     for (auto* p : { inputGainDb, outputGainDb, mixPercent, waveOn, waveCurve, waveDriveDb, waveSymmetry, waveToneHz,
                      waveMorphPercent, waveMixPercent, waveAutoGain, toneOn, toneSunlightDb, toneAirDb, widthOn,
@@ -338,7 +372,8 @@ ParamRefs::ParamRefs (juce::AudioProcessorValueTreeState& state)
                      tideOn, tideDepth, tideShape, tideSync, tideRate, tideRateHz, tideSwing, tideVolume,
                      tidePan, tideWave, tideFilter, tideFilterType, tideFilterSlope, tideCutoff, tideResonance,
                      echoOn, echoMode, echoSync, echoTime, echoTimeMs, echoFeedback, echoPingPong, echoTone, echoDuck, echoSend, echoMix, shoreOn, shoreSpace, shoreDecay, shoreSize, shorePreDelaySync, shorePreDelay, shoreDamping, shoreDuck, shoreMix,
-                     islandOn, islandModel, islandTuning, islandKey, islandScale, islandHold, islandExcite, islandSensitivity, islandDecay, islandBrightness, islandOctave, islandSpread, islandMix })
+                     islandOn, islandModel, islandTuning, islandKey, islandScale, islandHold, islandExcite, islandSensitivity, islandDecay, islandBrightness, islandOctave, islandSpread, islandMix,
+                     source, scene, summer, sunset, seaOn, seaLevel, seaBalance, seaSync, seaTime, seaBars, seaDistance, seaWidth, seaDuck })
     {
         jassert (p != nullptr);
         juce::ignoreUnused (p);

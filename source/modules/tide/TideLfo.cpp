@@ -73,7 +73,7 @@ void TideLfo::reset() noexcept
 void TideLfo::setSettings (const LfoSettings& s) noexcept
 {
     // The free rate may move without a bridge: its phase is continuous.
-    if (s.shape != settings.shape || s.sync != settings.sync || s.division != settings.division
+    if (s.shape != settings.shape || s.sync != settings.sync || s.division != settings.division || s.slower != settings.slower
         || ! exactlyEqual (s.swing, settings.swing))
         changed = true;
     settings = s;
@@ -81,7 +81,9 @@ void TideLfo::setSettings (const LfoSettings& s) noexcept
 
 void TideLfo::process (const TransportState& t, int first, int n, float* out) noexcept
 {
-    const auto& d = divisions[std::clamp (settings.division, 0, numDivisions - 1)];
+    auto d = divisions[std::clamp (settings.division, 0, numDivisions - 1)];
+    d.beats *= settings.slower;
+    d.bars *= settings.slower;
     const double pps = t.ppqPerSample;
     const double beatsPerBar = t.beatsPerBar();
     const double cycleBeats = d.bars > 0.0 ? d.bars * beatsPerBar : d.beats;

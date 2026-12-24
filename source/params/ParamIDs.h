@@ -13,6 +13,7 @@ inline constexpr int versionPhase2 = 2;
 inline constexpr int versionPhase3 = 3;
 inline constexpr int versionPhase4 = 4;
 inline constexpr int versionPhase5 = 5;
+inline constexpr int versionPhase6 = 6;
 
 namespace id
 {
@@ -109,6 +110,23 @@ namespace id
     inline constexpr const char* islandOctave    = "island_octave";
     inline constexpr const char* islandSpread    = "island_spread";
     inline constexpr const char* islandMix       = "island_mix";
+
+    // Phase 6: SOURCE, scene and macros
+    inline constexpr const char* source          = "source";
+    inline constexpr const char* scene           = "scene";
+    inline constexpr const char* summer          = "summer";
+    inline constexpr const char* sunset          = "sunset";
+
+    // Phase 6: SEA
+    inline constexpr const char* seaOn           = "sea_on";
+    inline constexpr const char* seaLevel        = "sea_level";
+    inline constexpr const char* seaBalance      = "sea_balance";
+    inline constexpr const char* seaSync         = "sea_sync";
+    inline constexpr const char* seaTime         = "sea_time";
+    inline constexpr const char* seaBars         = "sea_bars";
+    inline constexpr const char* seaDistance     = "sea_distance";
+    inline constexpr const char* seaWidth        = "sea_width";
+    inline constexpr const char* seaDuck         = "sea_duck";
 } // namespace id
 
 namespace range

@@ -461,9 +461,13 @@ namespace
         };
         cases.push_back ({ .name = "ISLAND sympathetic", .setup = island });
         cases.push_back ({ .name = "ECHO Dub, ping-pong", .setup = [space] (TestHost& h) { space (h, true, false); } });
+        auto sea = [] (TestHost& h) { h.setParam (id::seaOn, 1.0f); };
+        cases.push_back ({ .name = "SEA", .setup = sea });
         cases.push_back ({ .name = "SHORE Cabana", .setup = [space] (TestHost& h) { space (h, false, true); } });
         auto all = waveCase ("everything on, WAVE 4x", 0, 4, true);
-        all.setup = [moving, space, island, wave = all.setup] (TestHost& h) { wave (h); moving (h, true, true); space (h, true, true); island (h); };
+        all.setup = [moving, space, island, sea, wave = all.setup] (TestHost& h) { wave (h); moving (h, true, true); space (h, true, true); island (h); sea (h); };
+        for (int scene = 1; scene <= 8; ++scene)
+            cases.push_back ({ .name = std::string ("scene: ") + presets::factoryScenes()[static_cast<size_t> (scene - 1)].name, .setup = [scene] (TestHost& h) { h.proc->applyScene (scene); } });
         cases.push_back (all);
 #endif
         std::printf ("%-36s %14s\n", "scenario (48 kHz, stereo out)", "% RT (1 core)");

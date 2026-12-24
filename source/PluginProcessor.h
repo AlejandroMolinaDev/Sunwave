@@ -10,12 +10,15 @@
 #include "modules/island/IslandModule.h"
 #include "modules/island/KeyListener.h"
 #include "modules/limiter/SoftLimiter.h"
+#include "modules/sea/SeaModule.h"
 #include "modules/shore/ShoreModule.h"
 #include "modules/tide/TideModule.h"
 #include "modules/tone/ToneModule.h"
 #include "modules/wave/WaveModule.h"
 #include "modules/width/WidthModule.h"
+#include "params/Macros.h"
 #include "params/ParameterLayout.h"
+#include "presets/PresetApplier.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <clap-juce-extensions/clap-juce-extensions.h>
@@ -60,11 +63,12 @@ struct UiSnapshot
 };
 
 class SunwaveAudioProcessor final : public juce::AudioProcessor,
-                                    public clap_juce_extensions::clap_properties
+                                    public clap_juce_extensions::clap_properties,
+                                    private juce::Timer
 {
 public:
     SunwaveAudioProcessor();
-    ~SunwaveAudioProcessor() override = default;
+    ~SunwaveAudioProcessor() override;
 
     // --- juce::AudioProcessor ------------------------------------------
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -93,7 +97,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // --- Sunwave ---------------------------------------------------------
-    static constexpr int stateVersion = 5;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE; 4: ECHO, SHORE; 5: ISLAND
+    static constexpr int stateVersion = 6;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE; 4: ECHO, SHORE; 5: ISLAND; 6: SEA, macros, scenes
     static constexpr double tailMargin = 1.5;   // SPEC 12: real tail x 1.5
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
@@ -111,6 +115,16 @@ public:
 
     /** WAVE input frames for the visor (UI thread reads, audio thread writes). */
     ScopeTap& getWaveScope() noexcept { return wave->scope(); }
+
+    /** Applies a scene (1-8) now, even if it is already selected. Message thread. */
+    void applyScene (int index);
+    /** Applies the scene parameter if it moved since the last scene (a timer does this, D-003). */
+    void applyPendingScene();
+    /** Parameters that scenes and presets must not touch. Message thread. */
+    std::set<juce::String>& getLockedParameters() noexcept { return lockedParameters; }
+
+    /** ISLAND, for the UI (which notes its voices are on). */
+    const island::IslandModule& getIsland() const noexcept { return *island; }
 
     /** ISLAND's Listen button (message thread): records the input and detects its key. */
     island::KeyListener& getKeyListener() noexcept { return keyListener; }
@@ -132,6 +146,9 @@ private:
     void applyModuleSettings (bool snap) noexcept;
     void applyBreezeSettings (bool snap) noexcept;
     void applyTideSettings (bool snap) noexcept;
+    void timerCallback() override { applyPendingScene(); }
+    void updateMacros (bool snap) noexcept;
+    void applySeaSettings (bool snap) noexcept;
     void applyIslandSettings (bool snap) noexcept;
     void applyEchoSettings (bool snap) noexcept;
     void applyShoreSettings (bool snap) noexcept;
@@ -148,13 +165,14 @@ private:
     DryWetMixer mixer;
     SoftLimiter limiter;
 
-    // Chain modules (owned by `chain`, in SPEC order: WAVE, ISLAND, BREEZE, TIDE, ECHO, SHORE, TONE, WIDTH).
+    // Chain modules (owned by `chain`, in SPEC order: WAVE, ISLAND, BREEZE, TIDE, ECHO, SHORE, SEA, TONE, WIDTH).
     wave::WaveModule* wave = nullptr;
     island::IslandModule* island = nullptr;
     breeze::BreezeModule* breeze = nullptr;
     tide::TideModule* tide = nullptr;
     echo::EchoModule* echo = nullptr;
     shore::ShoreModule* shore = nullptr;
+    sea::SeaModule* sea = nullptr;
     ToneModule* tone = nullptr;
     WidthModule* width = nullptr;
     ModuleSlot* waveSlot = nullptr;
@@ -163,10 +181,23 @@ private:
     ModuleSlot* tideSlot = nullptr;
     ModuleSlot* echoSlot = nullptr;
     ModuleSlot* shoreSlot = nullptr;
+    ModuleSlot* seaSlot = nullptr;
     ModuleSlot* toneSlot = nullptr;
     ModuleSlot* widthSlot = nullptr;
 
     island::KeyListener keyListener;
+
+    // Macros and SOURCE, read once per block before the modules' settings.
+    float summer = 1.0f, amount = 1.0f;   // SUMMER, and the share of each effect it gives
+    float dusk = 0.0f;                    // SUNSET, 0 .. 1
+    SourceShape source;
+    LinearSmoother summerGain;            // loudness compensation of SUMMER
+    LinearSmoother highPassBlend;         // Guitar profile
+    std::array<dsp::SvfState, 2> highPass;
+    dsp::SvfCoeffs highPassC;
+
+    std::atomic<int> appliedScene { 0 };
+    std::set<juce::String> lockedParameters;
 
     // TIDE's fourth destination: WAVE comes before TIDE in the chain, so its Drive is moved by a
     // twin of TIDE's LFO, evaluated at the musical time of the audio inside WAVE.

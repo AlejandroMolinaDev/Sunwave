@@ -1,6 +1,7 @@
 #include "modules/tone/ToneModule.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace sunwave
 {
@@ -10,6 +11,10 @@ void ToneModule::prepare (const ProcessSpec& spec)
     sampleRate = spec.sampleRate;
     sunlight.prepare (sampleRate, rampSeconds);
     air.prepare (sampleRate, rampSeconds);
+    deEss.prepare (sampleRate, 0.030);
+    sibilanceC = dsp::SvfCoeffs::highPass (5500.0, sampleRate, 0.7071);
+    attack = 1.0 - std::exp (-1.0 / (0.002 * sampleRate));
+    release = 1.0 - std::exp (-1.0 / (0.060 * sampleRate));
     reset();
 }
 
@@ -41,8 +46,45 @@ void ToneModule::updateCoeffs (double sunlightDb, double airDb) noexcept
     airC = dsp::SvfCoeffs::highShelf (airHz, sampleRate, airQ, airDb);
 }
 
+void ToneModule::processDeEsser (const AudioView& io) noexcept
+{
+    const int chans = std::min (io.numChannels, 2);
+    for (int i = 0; i < io.numSamples; ++i)
+    {
+        const float on = deEss.next();
+        if (exactlyEqual (on, 0.0f))
+        {
+            sibilance = deEssShelf = {};
+            highLevel = fullLevel = 0.0;
+            continue;
+        }
+        double h = 0.0, f = 0.0;
+        for (int c = 0; c < chans; ++c)
+        {
+            const double x = io.channel (c)[i];
+            h = std::max (h, std::abs (sibilance[static_cast<size_t> (c)].process (x, sibilanceC)));
+            f = std::max (f, std::abs (x));
+        }
+        highLevel += (h > highLevel ? attack : release) * (h - highLevel);
+        fullLevel += (f > fullLevel ? attack : release) * (f - fullLevel);
+        // The band may hold up to 30 % of the level; above that it is turned down, by 10 dB at most.
+        const double excess = highLevel / std::max (1.0e-6, 0.3 * fullLevel);
+        if (deEssPhase == 0)
+            deEssC = dsp::SvfCoeffs::highShelf (5000.0, sampleRate, 0.7071, std::clamp (-20.0 * std::log10 (std::max (1.0, excess)), -10.0, 0.0));
+        deEssPhase = (deEssPhase + 1) % coeffInterval;
+        for (int c = 0; c < chans; ++c)
+        {
+            float& x = io.channel (c)[i];
+            x += on * (static_cast<float> (deEssShelf[static_cast<size_t> (c)].process (x, deEssC)) - x);
+        }
+    }
+}
+
 void ToneModule::process (const AudioView& io, const ProcessContext&) noexcept
 {
+    if (deEss.isSmoothing() || deEss.getCurrent() > 0.0f)
+        processDeEsser (io);
+
     auto flat = [this]
     {
         return ! sunlight.isSmoothing() && ! air.isSmoothing()

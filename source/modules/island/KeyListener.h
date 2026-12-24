@@ -4,6 +4,7 @@
 #include "core/dsp/Svf.h"
 
 #include <atomic>
+#include <mutex>
 #include <vector>
 
 namespace sunwave::island
@@ -36,6 +37,7 @@ public:
     [[nodiscard]] DetectedKey finish();
 
 private:
+    std::mutex messageSide;   // prepare() against finish(); never taken by the audio thread
     std::vector<float> data;
     std::atomic<int> length { 0 };
     std::atomic<State> state { State::idle };

@@ -7,7 +7,7 @@
 | 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
 | 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | **Implementada.** La pestaña llega con la UI de la F7 |
 | 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | **Implementada.** La pestaña llega con la UI de la F7. Pendiente: aprobación de oído del dueño |
-| 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | Pendiente |
+| 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | **Implementada.** Los controles llegan con la UI de la F7 |
 | 7 | UI final (sección 11), 3 temas, fuente OFL embebida, tooltips completos | Pendiente |
 | 8 | 48 presets + navegador + guías (`GUIA_USUARIO_es.md`, `COMO_FUNCIONA.md`) | Pendiente |
 | 9 | Rendimiento, `DAW_MATRIX.md`, empaquetado/instaladores | Pendiente |
@@ -94,9 +94,14 @@
 - **Tests:** notas de la escala ±5 cents, Follow ±10 cents de 82 a 1318 Hz, MIDI, parciales de
   cada modelo, golpes solo en los ataques, estabilidad, particiones y detección de tonalidad.
 
+## Fase 6: qué hay
+- **SEA**, 6 perfiles de SOURCE (con de-esser y pasa-altos), SUMMER, SUNSET y 8 escenas.
+- **Tests:** null en SUMMER 0 %, sonoridad ±2 dB, SUNSET monótono, escenas distintas, bloqueos,
+  proyectos que conservan sus ediciones, SEA (nivel, sincronía, ducking, determinismo).
+- **CPU:** escenas entre 2.5 y 4.6 %, todo encendido 6.6 % de un núcleo.
+
 ## Notas para fases siguientes
-- F9: abaratar BREEZE (senos y deriva por muestra).
+- F9: Beach Day (4.6 %) y Cumbia Haze (4.1 %) pasan un poco del 4 % de escena típica.
 - F9: evaluar ADAA2 o 8× para Warm y Fold a drive alto (D-024), un limitador con true peak
   (D-025) y optimizar el `logcosh` de Warm.
-- F6: escenas aplicadas de forma asíncrona (D-003).
 - F7: tema global en el archivo de preferencias (D-002) y la fuente OFL (D-014).

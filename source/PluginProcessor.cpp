@@ -12,6 +12,7 @@ namespace
     const juce::Identifier stateVersionId { "stateVersion" };
     const juce::Identifier uiScaleId { "uiScale" };
     const juce::Identifier oversamplingId { "oversampling" };
+    const juce::Identifier lockedId { "lockedParameters" };
 
     void storeMax (std::atomic<float>& target, float value) noexcept
     {
@@ -83,6 +84,11 @@ SunwaveAudioProcessor::SunwaveAudioProcessor()
         shoreSlot = &chain.add (std::move (m));
     }
     {
+        auto m = std::make_unique<sea::SeaModule>();
+        sea = m.get();
+        seaSlot = &chain.add (std::move (m));
+    }
+    {
         auto m = std::make_unique<ToneModule>();
         tone = m.get();
         toneSlot = &chain.add (std::move (m));
@@ -92,6 +98,37 @@ SunwaveAudioProcessor::SunwaveAudioProcessor()
         width = m.get();
         widthSlot = &chain.add (std::move (m));
     }
+    startTimerHz (20);   // scenes (D-003)
+}
+
+SunwaveAudioProcessor::~SunwaveAudioProcessor()
+{
+    stopTimer();
+}
+
+void SunwaveAudioProcessor::applyScene (int index)
+{
+    const auto& scenes = presets::factoryScenes();
+    if (index < 1 || index > static_cast<int> (scenes.size()))
+        return;
+    appliedScene.store (index);
+    if (auto* param = state.getParameter (params::id::scene))
+        if (juce::roundToInt (param->convertFrom0to1 (param->getValue())) != index)
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (index)));
+            param->endChangeGesture();
+        }
+    presets::apply (state, scenes[static_cast<size_t> (index - 1)], lockedParameters);
+}
+
+void SunwaveAudioProcessor::applyPendingScene()
+{
+    const int wanted = juce::roundToInt (paramRefs.scene->load());
+    if (wanted == appliedScene.load())
+        return;
+    appliedScene.store (wanted);
+    applyScene (wanted);   // 0 = None: keeps the current sound
 }
 
 bool SunwaveAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -117,6 +154,10 @@ void SunwaveAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     limiter.prepare (sampleRate);
     waveLfo.prepare (sampleRate);
     keyListener.prepare (sampleRate);
+    summerGain.prepare (sampleRate, 0.050);
+    highPassBlend.prepare (sampleRate, 0.030);
+    highPassC = dsp::SvfCoeffs::highPass (75.0, sampleRate, 0.7071);
+    highPass = {};
     waveDepth.prepare (sampleRate, tide::TideModule::rampSeconds);
     waveDriveMod.assign (static_cast<size_t> (preparedBlockSize), 0.0f);
     corrLR = corrLL = corrRR = 0.0;
@@ -174,9 +215,15 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     const auto& p = paramRefs;
     auto on = [] (std::atomic<float>* a) { return a->load (std::memory_order_relaxed) > 0.5f; };
 
+    updateMacros (snap);
+
     wave::WaveSettings ws;
     ws.curve = static_cast<wave::Curve> (juce::jlimit (0, wave::numCurves - 1, juce::roundToInt (p.waveCurve->load())));
-    ws.driveDb = p.waveDriveDb->load();
+    ws.driveDb = p.waveDriveDb->load() * source.waveDrive;
+    if (source.onlyWarmOrRound && (ws.curve == wave::Curve::fold || ws.curve == wave::Curve::glass))
+        ws.curve = wave::Curve::warm;
+    if (ws.curve == wave::Curve::glass && dusk >= 0.5f)
+        ws.curve = wave::Curve::warm;   // SUNSET: from glass to warmth
     ws.symmetry = p.waveSymmetry->load();
     ws.toneHz = p.waveToneHz->load();
     ws.morph = snapNear (p.waveMorphPercent->load(), 0.0f, identityEps) * 0.01;
@@ -185,17 +232,20 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     wave->setOversamplingFactorLog2 (oversampling.load (std::memory_order_relaxed) <= 2 ? 1 : 2);
 
     waveSlot->setEnabled (on (p.waveOn));
-    toneSlot->setEnabled (on (p.toneOn));
+    toneSlot->setEnabled (on (p.toneOn) || dusk > 0.0f);   // SUNSET colours the sound on its own
     widthSlot->setEnabled (on (p.widthOn));
 
+    applySeaSettings (snap);
     applyIslandSettings (snap);
     applyBreezeSettings (snap);
     applyTideSettings (snap);
     applyEchoSettings (snap);
     applyShoreSettings (snap);
 
-    const float sunlightDb = snapNear (p.toneSunlightDb->load(), 0.0f, identityEps);
-    const float airDb = snapNear (p.toneAirDb->load(), 0.0f, identityEps);
+    const bool toneOn = on (p.toneOn);
+    const float sunlightDb = (toneOn ? snapNear (p.toneSunlightDb->load(), 0.0f, identityEps) : 0.0f) - 9.0f * dusk;
+    const float airDb = toneOn ? snapNear (p.toneAirDb->load(), 0.0f, identityEps) * (1.0f - dusk) - 9.0f * dusk : -9.0f * dusk;
+    tone->setDeEsser (toneOn && source.deEsser, snap);
     const float widthPercent = snapNear (p.widthPercent->load(), 100.0f, identityEps);
 
     if (snap)
@@ -214,6 +264,43 @@ void SunwaveAudioProcessor::applyModuleSettings (bool snap) noexcept
     }
 }
 
+void SunwaveAudioProcessor::updateMacros (bool snap) noexcept
+{
+    const auto& p = paramRefs;
+    summer = mixFromPercent (p.summer->load());
+    amount = summerAmount (summer);
+    dusk = mixFromPercent (p.sunset->load());
+    source = sourceShapes[static_cast<size_t> (juce::jlimit (0, numSourceProfiles - 1, juce::roundToInt (p.source->load())))];
+    snap ? highPassBlend.snapTo (source.highPass ? 1.0f : 0.0f) : highPassBlend.setTarget (source.highPass ? 1.0f : 0.0f);
+
+    auto active = [] (std::atomic<float>* on, std::atomic<float>* percent) { return on->load() > 0.5f ? percent->load() * 0.01f : 0.0f; };
+    EffectLoudness loudness;
+    loudness.island = active (p.islandOn, p.islandMix);
+    loudness.echo = active (p.echoOn, p.echoMix);
+    loudness.echoFeedback = p.echoFeedback->load() * 0.01f;
+    loudness.shore = active (p.shoreOn, p.shoreMix);
+    loudness.tideVolume = active (p.tideOn, p.tideVolume) * p.tideDepth->load() * 0.01f;
+    const float gain = loudness.compensation (summer);
+    snap ? summerGain.snapTo (gain) : summerGain.setTarget (gain);
+}
+
+void SunwaveAudioProcessor::applySeaSettings (bool snap) noexcept
+{
+    const auto& p = paramRefs;
+    sea::SeaSettings s;
+    s.levelDb = p.seaLevel->load();
+    s.balance = juce::jlimit (0.0, 1.0, p.seaBalance->load() * 0.01);
+    s.sync = p.seaSync->load() > 0.5f;
+    s.waveSeconds = p.seaTime->load();
+    s.waveBars = 1 << juce::jlimit (0, 2, juce::roundToInt (p.seaBars->load()));
+    s.distance = p.seaDistance->load() * 0.01;
+    s.width = juce::jlimit (0.0, 1.0, p.seaWidth->load() * 0.01);
+    s.duckDb = p.seaDuck->load();
+    s.amount = amount;
+    seaSlot->setEnabled (p.seaOn->load() > 0.5f);
+    snap ? sea->snapSettings (s) : sea->setSettings (s);
+}
+
 void SunwaveAudioProcessor::applyIslandSettings (bool snap) noexcept
 {
     const auto& p = paramRefs;
@@ -225,12 +312,15 @@ void SunwaveAudioProcessor::applyIslandSettings (bool snap) noexcept
     s.scale = choice (p.islandScale, island::numScales - 1);
     s.hold = p.islandHold->load() > 0.5f;
     s.sympathetic = p.islandExcite->load() > 0.5f;
-    s.sensitivity = p.islandSensitivity->load() * 0.01f;
+    s.sensitivity = juce::jmin (1.0f, p.islandSensitivity->load() * 0.01f * source.islandSensitivity);
+    s.sympatheticBlend = source.islandSympathetic;
+    if (source.followScale && s.tuning == island::Tuning::follow)
+        s.tuning = island::Tuning::key;
     s.decaySeconds = p.islandDecay->load();
     s.brightness = p.islandBrightness->load() * 0.01;
     s.octave = choice (p.islandOctave, 2) - 1;
     s.spread = p.islandSpread->load() * 0.01f;
-    s.mix = mixFromPercent (p.islandMix->load());
+    s.mix = amount * mixFromPercent (p.islandMix->load());
     islandSlot->setEnabled (p.islandOn->load() > 0.5f);
     snap ? island->snapSettings (s) : island->setSettings (s);
 }
@@ -253,13 +343,13 @@ void SunwaveAudioProcessor::applyBreezeSettings (bool snap) noexcept
     const auto& p = paramRefs;
     breeze::BreezeSettings s;
     s.voices = 2 + juce::roundToInt (p.breezeVoices->load());
-    s.rateHz = p.breezeRate->load();
-    s.depth = p.breezeDepth->load() * 0.01f;
-    s.spread = p.breezeSpread->load() * 0.01f;
-    s.mix = mixFromPercent (p.breezeMix->load());
-    s.wowCents = snapNear (p.breezeWow->load(), 0.0f, identityEps);
+    s.rateHz = p.breezeRate->load() * (1.0f - 0.5f * dusk);
+    s.depth = juce::jmin (1.0f, p.breezeDepth->load() * 0.01f * source.breezeDepth * (1.0f + 0.5f * dusk));
+    s.spread = juce::jmin (1.0f, p.breezeSpread->load() * 0.01f * source.breezeSpread);
+    s.mix = amount * mixFromPercent (p.breezeMix->load());
+    s.wowCents = amount * snapNear (p.breezeWow->load(), 0.0f, identityEps);
     s.wowRateHz = p.breezeWowRate->load();
-    s.flutter = snapNear (p.breezeFlutter->load(), 0.0f, identityEps) * 0.01f;
+    s.flutter = amount * snapNear (p.breezeFlutter->load(), 0.0f, identityEps) * 0.01f;
     breezeSlot->setEnabled (p.breezeOn->load() > 0.5f);
     snap ? breeze->snapSettings (s) : breeze->setSettings (s);
 }
@@ -267,7 +357,7 @@ void SunwaveAudioProcessor::applyBreezeSettings (bool snap) noexcept
 void SunwaveAudioProcessor::applyTideSettings (bool snap) noexcept
 {
     const auto& p = paramRefs;
-    const float master = snapNear (p.tideDepth->load(), 0.0f, identityEps) * 0.01f;
+    const float master = amount * snapNear (p.tideDepth->load(), 0.0f, identityEps) * 0.01f;
     auto depth = [master] (std::atomic<float>* a) { return master * snapNear (a->load(), 0.0f, identityEps) * 0.01f; };
     const bool on = p.tideOn->load() > 0.5f;
 
@@ -275,7 +365,8 @@ void SunwaveAudioProcessor::applyTideSettings (bool snap) noexcept
     s.lfo.shape = static_cast<tide::Shape> (juce::jlimit (0, tide::numShapes - 1, juce::roundToInt (p.tideShape->load())));
     s.lfo.sync = p.tideSync->load() > 0.5f;
     s.lfo.division = juce::roundToInt (p.tideRate->load());
-    s.lfo.rateHz = p.tideRateHz->load();
+    s.lfo.rateHz = p.tideRateHz->load() / static_cast<float> (source.tideSlower);
+    s.lfo.slower = source.tideSlower;
     s.lfo.swing = snapNear (p.tideSwing->load(), 0.0f, identityEps) * 0.01;
     s.volumeDepth = depth (p.tideVolume);
     s.panDepth = depth (p.tidePan);
@@ -299,13 +390,23 @@ void SunwaveAudioProcessor::applyEchoSettings (bool snap) noexcept
     s.sync = p.echoSync->load() > 0.5f;
     s.division = juce::roundToInt (p.echoTime->load());
     s.timeMs = p.echoTimeMs->load();
-    s.character = echo::characterFor (static_cast<echo::Mode> (juce::jlimit (0, 2, juce::roundToInt (p.echoMode->load()))));
+    auto mode = static_cast<echo::Mode> (juce::jlimit (0, 2, juce::roundToInt (p.echoMode->load())));
+    if (source.tapeEcho && mode == echo::Mode::clean)
+        mode = echo::Mode::tape;
+    s.character = echo::characterFor (mode);
+    if (dusk > 0.0f)   // SUNSET: Clean turns into Tape, and every mode sways more
+    {
+        if (mode == echo::Mode::clean)
+            s.character = echo::blend (s.character, echo::characterFor (echo::Mode::tape), dusk);
+        s.character.wowMs *= 1.0 + dusk;
+        s.character.lowPassHz *= 1.0 - 0.4 * dusk;
+    }
     s.feedback = p.echoFeedback->load() * 0.01f;
     s.pingPong = p.echoPingPong->load() > 0.5f;
     s.toneHz = p.echoTone->load();
-    s.duckDb = snapNear (p.echoDuck->load(), 0.0f, identityEps);
+    s.duckDb = juce::jmin (18.0f, snapNear (p.echoDuck->load(), 0.0f, identityEps) + source.echoDuckDb);
     s.sendToShore = mixFromPercent (p.echoSend->load());
-    s.mix = mixFromPercent (p.echoMix->load());
+    s.mix = amount * juce::jmin (1.0f, mixFromPercent (p.echoMix->load()) * source.echoMix);
     echoSlot->setEnabled (p.echoOn->load() > 0.5f);
     snap ? echo->snapSettings (s) : echo->setSettings (s);
 }
@@ -315,13 +416,13 @@ void SunwaveAudioProcessor::applyShoreSettings (bool snap) noexcept
     const auto& p = paramRefs;
     shore::ShoreSettings s;
     s.space = static_cast<shore::Space> (juce::jlimit (0, shore::numSpaces - 1, juce::roundToInt (p.shoreSpace->load())));
-    s.decaySeconds = p.shoreDecay->load();
+    s.decaySeconds = juce::jmin (10.0, static_cast<double> (p.shoreDecay->load() * source.shoreDecay * (1.0f + 0.6f * dusk)));
     s.size = p.shoreSize->load() * 0.01;
     s.preDelaySync = juce::roundToInt (p.shorePreDelaySync->load());
-    s.preDelayMs = p.shorePreDelay->load();
-    s.damping = p.shoreDamping->load() * 0.01;
-    s.duckDb = snapNear (p.shoreDuck->load(), 0.0f, identityEps);
-    s.mix = mixFromPercent (p.shoreMix->load());
+    s.preDelayMs = p.shorePreDelay->load() + source.shorePreDelayMs;
+    s.damping = juce::jmin (1.0, p.shoreDamping->load() * 0.01 + 0.35 * dusk);
+    s.duckDb = juce::jmin (12.0f, snapNear (p.shoreDuck->load(), 0.0f, identityEps) + source.shoreDuckDb);
+    s.mix = amount * mixFromPercent (p.shoreMix->load());
     shoreSlot->setEnabled (p.shoreOn->load() > 0.5f);
     snap ? shore->snapSettings (s) : shore->setSettings (s);
 }
@@ -441,7 +542,25 @@ void SunwaveAudioProcessor::processChunk (const AudioView& io, const ProcessCont
     mixer.pushDry (io);         // dry is taken after INPUT (INPUT trims the whole plugin)
     modulateWaveDrive (ctx, io.numSamples);
     echo->clearBus();           // refilled by ECHO if it runs, read by SHORE
+    // Guitar profile: gentle high-pass on the way into the effects.
+    if (highPassBlend.isSmoothing() || highPassBlend.getCurrent() > 0.0f)
+        for (int i = 0; i < io.numSamples; ++i)
+        {
+            const float b = highPassBlend.next();
+            for (int c = 0; c < std::min (io.numChannels, 2); ++c)
+            {
+                float& x = io.channel (c)[i];
+                x += b * (static_cast<float> (highPass[static_cast<size_t> (c)].process (x, highPassC)) - x);
+            }
+        }
     chain.process (io, ctx);
+    if (summerGain.isSmoothing() || ! exactlyEqual (summerGain.getCurrent(), 1.0f))
+        for (int i = 0; i < io.numSamples; ++i)
+        {
+            const float g = summerGain.next();
+            for (int c = 0; c < io.numChannels; ++c)
+                io.channel (c)[i] *= g;
+        }
     mixer.mix (io);
     limiter.process (io);       // safety ceiling -0.3 dBFS, transparent below -1 dBFS
     outputGain.process (io);
@@ -481,6 +600,10 @@ void SunwaveAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty (stateVersionId, stateVersion, nullptr);
     tree.setProperty (uiScaleId, static_cast<double> (uiScale.load()), nullptr);
     tree.setProperty (oversamplingId, oversampling.load(), nullptr);
+    juce::StringArray locked;
+    for (const auto& pid : lockedParameters)
+        locked.add (pid);
+    tree.setProperty (lockedId, locked.joinIntoString (" "), nullptr);
     if (const auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -495,6 +618,13 @@ void SunwaveAudioProcessor::setStateInformation (const void* data, int sizeInByt
     // Future versions migrate older states here (tree[stateVersionId] < stateVersion).
     uiScale.store (juce::jlimit (0.75f, 2.0f, static_cast<float> (static_cast<double> (tree.getProperty (uiScaleId, 1.0)))));
     setOversampling (static_cast<int> (tree.getProperty (oversamplingId, 4)));
+    lockedParameters.clear();
+    for (const auto& pid : juce::StringArray::fromTokens (tree.getProperty (lockedId).toString(), " ", ""))
+        if (pid.isNotEmpty())
+            lockedParameters.insert (pid);
+    // The project already holds the scene's (possibly edited) values: loading must not re-apply it.
+    const auto sceneNode = tree.getChildWithProperty ("id", params::id::scene);
+    appliedScene.store (juce::roundToInt (static_cast<float> (sceneNode.getProperty ("value", 0.0f))));
     state.replaceState (tree);
 }
 

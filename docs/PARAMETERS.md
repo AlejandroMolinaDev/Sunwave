@@ -115,10 +115,20 @@ la misma con los dos factores (D-004).
 | `island_spread` | Island Spread | 0 … 100 | % | 50 | |
 | `island_mix` | Island Mix | 0 … 100 | % | 35 | Nivel de los resonadores; la señal directa no se toca |
 
-## Por fase (esqueleto, los IDs se fijan al implementar cada fase)
+## Fase 6: SOURCE, escenas, macros y SEA (versión 6)
 
-| Grupo | Parámetros previstos | Fase |
-|---|---|---|
-| TONE | de-esser (con el perfil Vocal) | 6 |
-| SEA | encendido, level, wave/wind, wave time (libre/sync), distance, width, duck | 6 |
-| Globales | source, scene, summer, sunset | 6 |
+| ID | Nombre | Rango | Unidad | Por defecto | Notas |
+|---|---|---|---|---|---|
+| `source` | Source | Pluck, Keys, Pad, Lead, Guitar, Vocal | — | Pluck | Cambia rangos internos, no los valores visibles (D-034). **No reordenar nunca** |
+| `scene` | Scene | None, Beach Day, Golden Hour, Cabana Night, Dub Shore, Cumbia Haze, Bossa Breeze, Steel Sunrise, Night Swim | — | None | Se aplica en el hilo de mensajes: no es exacta a la muestra (D-003). **No reordenar nunca** |
+| `summer` | Summer | 0 … 100 | % | 100 | Cantidad total de efecto; 0 % = null |
+| `sunset` | Sunset | 0 … 100 | % | 0 | Mediodía a atardecer |
+| `sea_on` | Sea On | on/off | — | off | |
+| `sea_level` | Sea Level | −60 … −12 | dB | −30 | Nivel RMS aproximado de la cresta de la ola |
+| `sea_balance` | Sea Waves/Wind | 0 … 100 | % | 30 | 0 = solo olas, 100 = solo viento |
+| `sea_sync` | Sea Sync | on/off | — | off | La ola rompe en la barra de compás |
+| `sea_time` | Sea Wave Time | 4 … 20 | s | 8 | |
+| `sea_bars` | Sea Wave Bars | 1, 2, 4 compases | — | 2 | **No reordenar nunca** |
+| `sea_distance` | Sea Distance | 0 … 100 | % | 40 | |
+| `sea_width` | Sea Width | 0 … 100 | % | 70 | |
+| `sea_duck` | Sea Duck | 0 … 18 | dB | 6 | |

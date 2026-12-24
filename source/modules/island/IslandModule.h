@@ -19,6 +19,7 @@ struct IslandSettings
     int key = 9, scale = 1;
     bool hold = false;
     bool sympathetic = false;
+    float sympatheticBlend = 0.0f;   // added to Strike by the Pad profile
     float sensitivity = 0.5f;   // 0 .. 1, how easily an attack strikes
     double decaySeconds = 1.0;  // RT60 of the lowest partial
     double brightness = 0.5;    // 0 .. 1
@@ -60,7 +61,8 @@ private:
         double note = 60.0;                 // fractional: Follow keeps the exact pitch
         bool open = false;                  // receives excitation
         std::uint32_t age = 0;
-        LinearSmoother gate;
+        LinearSmoother gate;                // for the signal; the mallet hits `struck` voices ungated
+        bool struck = false;
         bool sounding = false;
         alignas (16) std::array<float, numModes> re {}, im {}, cosine {}, sine {};
         alignas (16) std::array<float, numModes> strikeGain {}, ringGain {}, left {}, right {};
@@ -73,7 +75,9 @@ private:
     void openOnly (int index) noexcept;
     void openChord() noexcept;
     void onPitch (double hz) noexcept;
-    void onMidi (const MidiState& midi, std::int64_t now) noexcept;
+    void readMidi (const MidiState& midi, std::int64_t now) noexcept;
+    void assignHeldNotes() noexcept;
+    void replayMidi (const MidiState& midi) noexcept;
     void strike (float level) noexcept;
 
     std::array<Voice, numVoices> voices;
@@ -83,7 +87,7 @@ private:
     double sampleRate = 48000.0;
     std::uint32_t ages = 0;
     int phase = 0;
-    bool dirty = true;
+    bool dirty = true, replay = true;
 
     // What the voices follow in Follow and Key.
     int current = 0;             // voice of the note being played
@@ -91,19 +95,26 @@ private:
     double candidate = 0.0;      // a different pitch heard once: it counts when it is confirmed
     int unclear = 0;             // consecutive estimates without a clear pitch
     bool chord = false;
+    bool unknown = true;         // nothing heard yet: neither a pitch nor a chord
 
     // Attack detector and mallet.
+    std::array<double, 12> recent {};   // `fast` over the last 12 ms, one value per ms
+    int recentPos = 0, recentCount = 0, recentLength = 48;
     double fast = 0.0, slow = 0.0, fastAttack = 0.0, fastRelease = 0.0, slowCoeff = 0.0;
     int sinceStrike = 0, pendingStrike = 0;
     bool armed = true;
     float peak = 0.0f, strikeLevel = 0.0f;
     int strikePos = 0, strikeLength = 0;
 
-    // MIDI notes in the order they were pressed (newest last).
-    std::array<int, numVoices> held {};
+    // MIDI notes in the order they were pressed (newest last; the last four sound), and the keys
+    // that are down according to the events read so far.
+    static constexpr int maxHeld = 32;
+    std::array<int, maxHeld> held {};
     int numHeld = 0;
+    std::array<std::uint8_t, 128> down {};
+    int numDown = 0;
     std::uint32_t nextEvent = 0;
-    bool heldReleased = false;
+    bool heldReleased = false, voicesDirty = false;
 
     std::atomic<double> tail { 0.0 };
     std::array<std::atomic<int>, numVoices> uiNote;

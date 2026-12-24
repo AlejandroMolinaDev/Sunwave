@@ -474,3 +474,44 @@ subía hasta 18 dB al apagarlo), descuadraba el envío a SHORE y cortaba la cola
 - **Listen:** el hilo de audio solo copia hasta 8 s de entrada. El análisis (perfil de alturas
   contra los 24 perfiles mayores y menores) corre en el hilo de mensajes. Solo distingue mayor y
   menor; los modos y pentatónicas se eligen a mano.
+- **Correcciones de la revisión:**
+  - Los ataques se comparan con la envolvente de 12 ms antes, no con un promedio: con la
+    sensibilidad por defecto se perdían casi todas las semicorcheas repetidas. Ahora entran
+    22 o más de 24 entre 95 y 130 BPM.
+  - El golpe va a las voces abiertas en ese instante, a fuerza completa. Antes de reconocer la
+    primera nota espera (una sola vez) para no tocar un acorde ajeno.
+  - Las teclas se siguen en todos los modos: al pasar a MIDI suenan las que ya estaban abajo.
+    Con más de 4, al soltar una vuelve la anterior.
+  - Brightness cambia el color y ya no el volumen (de 17 a menos de 7 dB).
+- **Límites conocidos:** Follow reconoce de 55 Hz a 1.5 kHz. Listen puede dar la tonalidad
+  relativa en progresiones ambiguas (por ejemplo Am–F–C–G): se corrige a mano.
+
+## D-034 — Macros, SOURCE, escenas y SEA · F6 · aceptada
+- **SUMMER** multiplica las mezclas de ISLAND, BREEZE (y Sway), ECHO, SHORE y SEA y la
+  profundidad de TIDE por s^1.4. Al 100 % suena lo que marcan las perillas.
+- **Compensación:** entre 30 y 100 % se mantiene la sonoridad del 100 % (medido en las 8
+  escenas: menos de 2 dB). Por debajo de 30 % se desvanece, para que 0 % sea un null exacto
+  (con WAVE apagado y TONE y WIDTH neutros, D-001).
+- **SUNSET** oscurece desde tu sonido: tilt hasta −9 dB, agudos −9 dB, Clean hacia Tape, más
+  wow, SHORE hasta 1.6 veces más larga y más amortiguada, BREEZE a mitad de velocidad y más
+  profundo. Glass pasa a Warm en el 50 %. Actúa aunque TONE esté apagado. El centroide baja en
+  cada paso de 20 % en 3 escenas con pluck y acordes.
+- **Una sola curva de macros** para todas las escenas. El SPEC habla de curvas por escena: cada
+  escena fija la posición de SUMMER y SUNSET, y así las macros se comportan siempre igual.
+- **SOURCE** (los valores visibles no cambian):
+
+  | Perfil | Qué cambia |
+  |---|---|
+  | Pluck | ISLAND +15 % sensible, ECHO +15 %, pre-delay +12 ms |
+  | Keys | Drive ×0.7, BREEZE ×0.85, reverb ×0.8 |
+  | Pad | ISLAND también simpático, Spread ×1.3, TIDE el doble de lento, reverb ×1.4 |
+  | Lead | Ducking +5 dB (ECHO) y +4 dB (SHORE), BREEZE ×0.6 |
+  | Guitar | Pasa-altos a 75 Hz, Fold y Glass suenan como Warm, Clean suena como Tape |
+  | Vocal | Fold y Glass suenan como Warm, Follow suena como Key, de-esser en TONE (−10 dB máx.) |
+
+- **Escenas y presets** no tocan lo que es de la canción: INPUT, OUTPUT, KEY, SCALE y LIMITER,
+  ni los parámetros bloqueados. Abrir un proyecto no vuelve a aplicar su escena.
+- **SEA:** ruido por hash de la posición y variaciones por hash del número de ola: el mismo
+  punto de la canción suena siempre igual.
+- **BREEZE** calcula sus LFO cada 16 muestras e interpola: de 1.4 % a 1.0 % de CPU, con los
+  mismos tests de zumbido y afinación.

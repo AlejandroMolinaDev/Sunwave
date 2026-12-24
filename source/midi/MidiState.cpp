@@ -45,6 +45,7 @@ void MidiState::noteOff (int note) noexcept
 
 void MidiState::allNotesOff() noexcept
 {
+    record (Event::Type::allOff, 0, clock);
     held.fill (0);
     heldCount = 0;
 }
@@ -59,6 +60,7 @@ void MidiState::process (const juce::MidiBuffer& midi, int startSample, int endS
     const bool bounded = startSample > std::numeric_limits<int>::min();
     clock = nextClock;
     nextClock += bounded ? endSample - startSample : 0;
+    const std::int64_t start = clock;
 
     for (auto it = midi.findNextSamplePosition (startSample); it != midi.cend(); ++it)
     {
@@ -79,8 +81,9 @@ void MidiState::process (const juce::MidiBuffer& midi, int startSample, int endS
         }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
         {
+            clock = time;   // the event carries its own time
             allNotesOff();
-            record (Event::Type::allOff, 0, time);
+            clock = start;
         }
     }
 }

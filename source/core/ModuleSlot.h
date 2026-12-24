@@ -75,6 +75,7 @@ private:
     int fadePos = 0;             // 0 = bypassed .. fadeLength = fully on; negative while warming up
     int fadeLength = 1;          // 30 ms in samples
     long long tailPlayed = 0, tailLength = 0;   // samples since the feed closed, and until silence
+    float effectLevel = 1.0f;                    // follows the end of the tail, never faster than a fade
     std::vector<float> feedGain, levelGain;      // tail modules only
     double sampleRate = 48000.0;
 };

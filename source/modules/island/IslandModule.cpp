@@ -29,6 +29,7 @@ void IslandModule::prepare (const ProcessSpec& spec)
         v.gate.prepare (sampleRate, 0.004);
     fastAttack = 1.0 - std::exp (-1.0 / (0.001 * sampleRate));
     fastRelease = 1.0 - std::exp (-1.0 / (0.030 * sampleRate));
+    recentLength = std::max (1, static_cast<int> (0.001 * sampleRate));
     slowCoeff = 1.0 - std::exp (-1.0 / (0.080 * sampleRate));
     reset();
 }
@@ -42,7 +43,7 @@ void IslandModule::reset() noexcept
     {
         v.re.fill (0.0f);
         v.im.fill (0.0f);
-        v.open = v.sounding = false;
+        v.open = v.sounding = v.struck = false;
         v.gate.snapTo (0.0f);
         v.age = 0;
     }
@@ -53,13 +54,15 @@ void IslandModule::reset() noexcept
     detected = candidate = 0.0;
     unclear = 0;
     chord = false;
+    unknown = true;
+    recent.fill (0.0);
+    recentPos = recentCount = 0;
     fast = slow = 0.0;
     sinceStrike = static_cast<int> (sampleRate);
     pendingStrike = 0;
     armed = true;
     strikePos = strikeLength = 0;
-    numHeld = 0;
-    heldReleased = false;
+    replay = true;
     if (settings.tuning == Tuning::key)
         openChord();
 }
@@ -72,7 +75,7 @@ void IslandModule::apply (const IslandSettings& s, bool snap) noexcept
     settings = s;
     auto set = [snap] (LinearSmoother& smoother, float v) { snap ? smoother.snapTo (v) : smoother.setTarget (v); };
     set (mix, s.mix);
-    set (sympathetic, s.sympathetic ? 1.0f : 0.0f);
+    set (sympathetic, s.sympathetic ? 1.0f : s.sympatheticBlend);
     set (drive, 0.5f + 2.5f * s.sensitivity * s.sensitivity);
     tail.store (s.decaySeconds * 1.2 + 0.05, std::memory_order_relaxed);
 
@@ -80,7 +83,10 @@ void IslandModule::apply (const IslandSettings& s, bool snap) noexcept
     {
         chord = false;
         if (settings.tuning == Tuning::midi)
+        {
             openOnly (-1);
+            voicesDirty = true;   // the keys already down
+        }
         else if (detected > 0.0)
             play (detected);
         else if (settings.tuning == Tuning::key)
@@ -93,8 +99,19 @@ void IslandModule::tune (Voice& v) noexcept
 {
     const auto& shape = modelShapes[static_cast<size_t> (settings.model)];
     const double base = noteToHz (v.note + 12.0 * settings.octave);
-    const double tilt = std::exp2 (3.0 * (settings.brightness - 0.5));        // per octave of partial
+    const double tilt = std::exp2 (2.4 * (settings.brightness - 0.5));        // per octave of partial
     const double damping = shape.upperDamping * std::exp2 (-2.0 * (settings.brightness - 0.5));
+    // Brightness moves energy between partials, not the overall level.
+    double plain = 0.0, tilted = 0.0;
+    for (size_t k = 0; k < static_cast<size_t> (numModes); ++k)
+    {
+        if (base * shape.ratio[k] >= std::min (0.45 * sampleRate, 19000.0))
+            continue;
+        plain += shape.weight[k];
+        tilted += shape.weight[k] * std::pow (tilt, std::log2 (shape.ratio[k]));
+    }
+    // (Not in full: a mallet excites the high partials less, and they die sooner.)
+    const double balance = std::pow (plain / std::max (1.0e-9, tilted), 0.78);
     for (size_t k = 0; k < static_cast<size_t> (numModes); ++k)
     {
         const double hz = base * shape.ratio[k];
@@ -104,7 +121,7 @@ void IslandModule::tune (Voice& v) noexcept
         const double w = 2.0 * pi * std::min (hz, 0.45 * sampleRate) / sampleRate;
         v.cosine[k] = static_cast<float> (r * std::cos (w));
         v.sine[k] = static_cast<float> (r * std::sin (w));
-        const double weight = audible ? shape.weight[k] * std::pow (tilt, std::log2 (shape.ratio[k])) : 0.0;
+        const double weight = audible ? shape.weight[k] * std::pow (tilt, std::log2 (shape.ratio[k])) * balance : 0.0;
         v.strikeGain[k] = static_cast<float> (0.6 * weight);
         // A resonator gains 1 / (2 (1 - r)) at its pitch: compensate most of it, so long decays ring
         // louder than short ones without running away.
@@ -182,10 +199,15 @@ void IslandModule::onPitch (double hz) noexcept
     if (exactlyEqual (hz, 0.0))
     {
         // About 60 ms without a clear pitch while something plays: chords. Back to the key.
-        if (++unclear > 6 && fast > 1.0e-3 && ! chord && settings.tuning != Tuning::midi)
+        if (fast < 1.0e-3)
+            unclear = 0;
+        if (++unclear > 6 && fast > 1.0e-3 && (! chord || unknown) && settings.tuning != Tuning::midi)
         {
             detected = 0.0;
             openChord();
+            if (unknown && ! settings.sympathetic && sinceStrike < static_cast<int> (0.12 * sampleRate))
+                strike (strikeLevel);
+            unknown = false;
         }
         return;
     }
@@ -204,13 +226,17 @@ void IslandModule::onPitch (double hz) noexcept
 
     auto& v = voices[static_cast<size_t> (current)];
     const double wanted = settings.tuning == Tuning::key ? nearestInScale (note, settings.key, settings.scale) : note;
+    unknown = false;
+    // In Key a note has to move clearly past the middle before the voice follows: no flutter.
+    const bool moved = settings.tuning == Tuning::key ? std::abs (wanted - v.note) > 0.5 && std::abs (note - v.note) > std::abs (note - wanted) + 0.3
+                                                      : std::abs (wanted - v.note) > 0.5;
     if (chord || before <= 0.0)
     {
         play (note);
         if (! settings.sympathetic && sinceStrike < static_cast<int> (0.1 * sampleRate))
             strike (strikeLevel);   // the attack that started this note, now that its pitch is known
     }
-    else if (std::abs (wanted - v.note) > 0.5)
+    else if (moved)
     {
         if (sinceStrike < static_cast<int> (0.1 * sampleRate))
         {
@@ -231,68 +257,91 @@ void IslandModule::onPitch (double hz) noexcept
     }
 }
 
-void IslandModule::onMidi (const MidiState& midi, std::int64_t now) noexcept
+/** After a reset the keys that are down are recovered from the event history. */
+void IslandModule::replayMidi (const MidiState& midi) noexcept
+{
+    nextEvent = midi.numEvents() > MidiState::historySize ? midi.numEvents() - MidiState::historySize : 0;
+    down.fill (0);
+    numDown = numHeld = 0;
+    heldReleased = false;
+    voicesDirty = true;
+    replay = false;
+}
+
+/** Follows the keys (in every mode, so switching to MIDI finds the notes that are down). */
+void IslandModule::readMidi (const MidiState& midi, std::int64_t now) noexcept
 {
     if (midi.numEvents() - nextEvent > MidiState::historySize)
-        nextEvent = midi.numEvents() - MidiState::historySize;
-    bool changed = false;
+        replayMidi (midi);
     while (nextEvent != midi.numEvents() && midi.event (nextEvent).time <= now)
     {
         const auto& e = midi.event (nextEvent++);
-        auto* end = held.begin() + numHeld;
-        auto* found = std::find (held.begin(), end, static_cast<int> (e.note));
-        if (e.type == MidiState::Event::Type::noteOn)
+        const int note = e.note;
+        auto forget = [this] (int n)
         {
-            if (heldReleased)
-                numHeld = 0;   // Hold: the first new note replaces the held chord
-            heldReleased = false;
-            end = held.begin() + numHeld;
-            found = std::find (held.begin(), end, static_cast<int> (e.note));
-            if (found != end)
-                std::rotate (found, found + 1, end);
-            else if (numHeld < numVoices)
-                held[static_cast<size_t> (numHeld++)] = e.note;
-            else
-            {
-                std::rotate (held.begin(), held.begin() + 1, held.end());
-                held.back() = e.note;
-            }
-            changed = true;
-        }
-        else if (settings.hold)
-        {
-            heldReleased = midi.numHeld() == 0;
-        }
-        else
-        {
-            if (e.type == MidiState::Event::Type::allOff)
-                numHeld = 0;
-            else if (found != end)
+            auto* end = held.begin() + numHeld;
+            if (auto* found = std::find (held.begin(), end, n); found != end)
             {
                 std::rotate (found, found + 1, end);
                 --numHeld;
             }
-            changed = true;
+        };
+        auto& count = down[static_cast<size_t> (note)];
+        if (e.type == MidiState::Event::Type::noteOn)
+        {
+            if (count++ == 0)
+                ++numDown;
+            if (heldReleased)
+                numHeld = 0;   // Hold: the first new note replaces the held chord
+            heldReleased = false;
+            forget (note);
+            if (numHeld == maxHeld)
+                forget (held[0]);
+            held[static_cast<size_t> (numHeld++)] = note;
         }
+        else if (e.type == MidiState::Event::Type::allOff)
+        {
+            down.fill (0);
+            numDown = 0;
+            heldReleased = true;
+        }
+        else if (count > 0 && --count == 0)
+        {
+            --numDown;
+            heldReleased = numDown == 0;
+            if (! settings.hold)
+                forget (note);
+        }
+        voicesDirty = true;
     }
-    if (settings.tuning != Tuning::midi || (! changed && ! chord))
-        return;
+    if (! settings.hold && heldReleased && numHeld > 0)
+    {
+        numHeld = 0;           // Hold was switched off, or everything was released at once
+        voicesDirty = true;
+    }
+    if (voicesDirty && settings.tuning == Tuning::midi)
+        assignHeldNotes();
+}
 
-    // Keep voices already on a held note, release the others, give new notes the quietest ones.
+/** Voices already on a sounding note stay, the others close, new notes take the quietest ones. */
+void IslandModule::assignHeldNotes() noexcept
+{
+    voicesDirty = false;
     chord = false;
+    const int first = std::max (0, numHeld - numVoices);
     std::array<bool, numVoices> covered {};
     for (auto& v : voices)
     {
         v.open = false;
-        for (int h = 0; h < numHeld; ++h)
-            if (! covered[static_cast<size_t> (h)] && v.age > 0 && exactlyEqual (v.note, static_cast<double> (held[static_cast<size_t> (h)])))
+        for (int h = first; h < numHeld; ++h)
+            if (! covered[static_cast<size_t> (h - first)] && v.age > 0 && exactlyEqual (v.note, static_cast<double> (held[static_cast<size_t> (h)])))
             {
-                covered[static_cast<size_t> (h)] = v.open = true;
+                covered[static_cast<size_t> (h - first)] = v.open = true;
                 break;
             }
     }
-    for (int h = 0; h < numHeld; ++h)
-        if (! covered[static_cast<size_t> (h)])
+    for (int h = first; h < numHeld; ++h)
+        if (! covered[static_cast<size_t> (h - first)])
         {
             auto& v = voices[static_cast<size_t> (allocate())];
             v.note = held[static_cast<size_t> (h)];
@@ -308,14 +357,25 @@ void IslandModule::strike (float level) noexcept
     const auto& shape = modelShapes[static_cast<size_t> (settings.model)];
     strikeLevel = level;
     strikePos = 0;
-    strikeLength = std::max (4, static_cast<int> (shape.strikeMs * 0.001 * sampleRate * std::exp2 (1.0 - 2.0 * settings.brightness)));
+    double highest = 0.0;
+    for (auto& v : voices)
+    {
+        v.struck = v.open;   // latched: the mallet hits these at full strength even while gates move
+        if (v.open)
+            highest = std::max (highest, noteToHz (v.note + 12.0 * settings.octave));
+    }
+    // A mallet softer than the note's period would not move it: high notes get a harder one.
+    const double seconds = std::min (shape.strikeMs * 0.001 * std::exp2 (1.0 - 2.0 * settings.brightness), 0.7 / std::max (highest, 50.0));
+    strikeLength = std::max (4, static_cast<int> (seconds * sampleRate));
 }
 
 void IslandModule::process (const AudioView& io, const ProcessContext& ctx) noexcept
 {
     const int chans = std::min (io.numChannels, 2);
     const std::int64_t start = ctx.midi.chunkStart() - ctx.inputDelay;
-    const double threshold = 4.0 - 2.7 * settings.sensitivity;
+    const double threshold = 2.3 - 1.2 * settings.sensitivity;   // rise of the envelope within 12 ms
+    if (replay)
+        replayMidi (ctx.midi);
     const int refractory = static_cast<int> (0.045 * sampleRate), settle = static_cast<int> (0.0015 * sampleRate);
 
     for (int i = 0; i < io.numSamples; ++i)
@@ -332,8 +392,8 @@ void IslandModule::process (const AudioView& io, const ProcessContext& ctx) noex
         for (int c = 0; c < chans; ++c)
             in += io.channel (c)[i] / static_cast<float> (chans);
 
-        if (nextEvent != ctx.midi.numEvents() || (chord && settings.tuning == Tuning::midi))
-            onMidi (ctx.midi, start + i);
+        if (nextEvent != ctx.midi.numEvents() || voicesDirty || (heldReleased && numHeld > 0 && ! settings.hold))
+            readMidi (ctx.midi, start + i);
         if (pitch.push (in))
             onPitch (pitch.frequency());
 
@@ -341,15 +401,24 @@ void IslandModule::process (const AudioView& io, const ProcessContext& ctx) noex
         const double level = std::abs (in);
         fast += (level > fast ? fastAttack : fastRelease) * (level - fast);
         slow += slowCoeff * (fast - slow);
+        // Attacks are judged against the envelope 12 ms earlier, not against an average: repeated
+        // notes over their own tails still count.
+        const double before = recent[static_cast<size_t> (recentPos)];
+        if (++recentCount >= recentLength)
+        {
+            recentCount = 0;
+            recent[static_cast<size_t> (recentPos)] = fast;
+            recentPos = (recentPos + 1) % static_cast<int> (recent.size());
+        }
         ++sinceStrike;
-        if (armed && fast > threshold * slow + 0.002 && sinceStrike > refractory)
+        if (armed && fast > threshold * before + 0.002 && sinceStrike > refractory)
         {
             armed = false;
             sinceStrike = 0;
             pendingStrike = settle;   // let the attack reach its level first
             peak = 0.0f;
         }
-        else if (! armed && fast < 1.15 * slow)
+        else if (! armed && fast < 1.05 * before)
         {
             armed = true;
         }
@@ -357,7 +426,12 @@ void IslandModule::process (const AudioView& io, const ProcessContext& ctx) noex
         {
             peak = std::max (peak, static_cast<float> (level));
             if (--pendingStrike == 0)
-                strike (std::min (1.0f, peak * (0.6f + 1.2f * settings.sensitivity)));
+            {
+                strikeLevel = std::min (1.0f, peak * (0.6f + 1.2f * settings.sensitivity));
+                // Before anything has been recognised, wait (once) for the pitch or the chord.
+                if (! (unknown && settings.tuning != Tuning::midi))
+                    strike (strikeLevel);
+            }
         }
 
         // --- excitation: a raised-cosine mallet, and the soft-limited signal
@@ -377,7 +451,7 @@ void IslandModule::process (const AudioView& io, const ProcessContext& ctx) noex
         for (auto& v : voices)
         {
             const float gate = v.gate.next();
-            const float a = gate * mallet, b = gate * bow;
+            const float a = v.struck ? mallet : 0.0f, b = gate * bow;
             if (! exactlyEqual (a, 0.0f) || ! exactlyEqual (b, 0.0f))
                 v.sounding = true;
             else if (! v.sounding)

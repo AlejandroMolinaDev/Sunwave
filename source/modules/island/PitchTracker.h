@@ -120,7 +120,8 @@ private:
         }
         const int minLag = static_cast<int> (rate / 1500.0);
         for (int k = minLag; k < maxLag; ++k)
-            if (difference[static_cast<std::size_t> (k)] < threshold)
+            // Long periods need better evidence: a major triad almost repeats at its missing root.
+            if (difference[static_cast<std::size_t> (k)] < (k * 130.0 < rate ? threshold : 0.4f * threshold))
             {
                 k = localMinimum (k);
                 double period = refine (k);

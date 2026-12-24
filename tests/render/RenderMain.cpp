@@ -278,6 +278,24 @@ int main (int argc, char* argv[])
                 std::cout << file << ": peak " << juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())) << " dBFS\n";
             }
 
+    // ---- Phase 6: the eight scenes on every source, and SEA alone ----
+    for (size_t scene = 0; scene < presets::factoryScenes().size(); ++scene)
+        for (const auto& [name, input] : inputs)
+        {
+            if (name != "pluck" && name != "chords" && ! name.startsWith ("user_"))
+                continue;
+            const auto out = render (input, sampleRate, [scene] (SunwaveAudioProcessor& p) { setParam (p, id::islandKey, 6); p.applyScene (static_cast<int> (scene) + 1); });
+            const auto file = "phase6/scene" + juce::String (scene + 1) + "_" + juce::String (presets::factoryScenes()[scene].name).replaceCharacter (' ', '_').toLowerCase() + "_" + name + ".wav";
+            failures += writeWav (outDir.getChildFile (file), out, sampleRate) ? 0 : 1;
+            std::cout << file << ": peak " << juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())) << " dBFS\n";
+        }
+    {
+        juce::AudioBuffer<float> nothing (2, static_cast<int> (24 * sampleRate));
+        nothing.clear();
+        const auto out = render (nothing, sampleRate, [] (SunwaveAudioProcessor& p) { setParam (p, id::seaOn, 1); setParam (p, id::seaLevel, -16); });
+        failures += writeWav (outDir.getChildFile ("phase6/sea_alone.wav"), out, sampleRate) ? 0 : 1;
+    }
+
     std::cout << (failures == 0 ? "renders OK" : "renders FAILED") << " -> " << outDir.getFullPathName() << "\n";
     return failures == 0 ? 0 : 1;
 }

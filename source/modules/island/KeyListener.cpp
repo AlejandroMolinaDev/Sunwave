@@ -11,7 +11,9 @@ namespace sunwave::island
 
 void KeyListener::prepare (double sampleRate)
 {
+    const std::lock_guard lock (messageSide);
     state.store (State::idle);
+    while (writing.load()) {}
     factor = std::max (1, static_cast<int> (std::lround (sampleRate / 12000.0)));
     rate = sampleRate / factor;
     data.assign (static_cast<size_t> (maxSeconds * rate), 0.0f);
@@ -50,13 +52,17 @@ void KeyListener::push (const AudioView& io) noexcept
         }
         length.store (n);
         if (n == static_cast<int> (data.size()))
-            state.store (State::full);
+        {
+            auto expected = State::recording;   // finish() or cancel() may have stopped it meanwhile
+            state.compare_exchange_strong (expected, State::full);
+        }
     }
     writing.store (false);
 }
 
 DetectedKey KeyListener::finish()
 {
+    const std::lock_guard lock (messageSide);
     state.store (State::idle);
     while (writing.load()) {}   // at most the block being copied right now
     const int n = length.load();

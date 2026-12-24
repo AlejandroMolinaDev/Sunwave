@@ -30,6 +30,7 @@ struct LfoSettings
     bool sync = true;
     int division = 7;
     double rateHz = 1.0;    // only when sync is off
+    int slower = 1;         // cycles this many times longer (Pad profile)
     double swing = 0.0;     // 0 .. 0.5: delay of every second step, as a fraction of the step
 };
 

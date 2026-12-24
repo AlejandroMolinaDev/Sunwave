@@ -27,6 +27,8 @@ public:
     void process (const AudioView& io, const ProcessContext& ctx) noexcept override;
 
     void setGains (float sunlightDb, float airDb) noexcept;
+    /** De-esser of the Vocal source profile: tames the 5.5 kHz+ band when it jumps out. */
+    void setDeEsser (bool on, bool snap) noexcept { snap ? deEss.snapTo (on ? 1.0f : 0.0f) : deEss.setTarget (on ? 1.0f : 0.0f); }
     void snapGains (float sunlightDb, float airDb) noexcept;
 
 private:
@@ -35,7 +37,13 @@ private:
     struct Channel { dsp::SvfState low, high, air; };
     std::array<Channel, 2> ch {};
     dsp::SvfCoeffs lowC, highC, airC;
-    LinearSmoother sunlight, air;
+    void processDeEsser (const AudioView& io) noexcept;
+
+    LinearSmoother sunlight, air, deEss;
+    std::array<dsp::SvfState, 2> sibilance, deEssShelf;   // detector band, and the shelf that turns it down
+    dsp::SvfCoeffs sibilanceC, deEssC;
+    int deEssPhase = 0;
+    double highLevel = 0.0, fullLevel = 0.0, attack = 0.0, release = 0.0;
     double sampleRate = 48000.0;
     bool neutral = true;   // filters idle (bit-exact bypass)
     int phase = 0;         // position inside the current coefficient interval

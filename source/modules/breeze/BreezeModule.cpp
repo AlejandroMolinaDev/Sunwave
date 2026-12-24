@@ -45,7 +45,7 @@ void BreezeModule::prepare (const ProcessSpec& spec)
     for (auto* s : { &rate, &wowRate, &spread })
         s->prepare (sampleRate, 0.050);
     for (auto* s : { &amplitudeMs, &wowMs, &flutterMs })
-        s->prepare (sampleRate, 0.050);
+        s->prepare (sampleRate / interval, 0.050);
     bridgeLength = std::max (1, static_cast<int> (0.050 * sampleRate));
     quietLimit = static_cast<int> (lineSeconds * sampleRate);
     reset();
@@ -65,7 +65,7 @@ void BreezeModule::reset() noexcept
         g->snapTo (g->getTarget());
     needsAnchor = true;
     wasPlaying = false;
-    bridgeLeft = 0;
+    bridgeLeft = controlLeft = 0;
     quietSamples = quietLimit;
 }
 
@@ -104,13 +104,58 @@ void BreezeModule::anchor (double seconds) noexcept
     flutterPhase = fraction (seconds * flutterHz);
 }
 
-/** Sway delay in ms (>= 0). */
-double BreezeModule::nextSway() noexcept
+/**
+ * Moves the LFOs on by `steps` samples and aims every read position and voice gain at its value
+ * there; process() ramps towards them. The LFOs are slow (at most 6.3 Hz), so straight lines of
+ * 16 samples follow them far below audibility at a fraction of the cost.
+ */
+void BreezeModule::updateControls (int steps, bool jump) noexcept
 {
-    const double wow = wowMs.next(), flutter = flutterMs.next();
-    wowPhase = fraction (wowPhase + wowRate.next() / sampleRate);
-    flutterPhase = fraction (flutterPhase + flutterHz / sampleRate);
-    return wow * (1.0 + std::sin (twoPi * wowPhase)) + flutter * (1.0 + std::sin (twoPi * flutterPhase));
+    const double dt = steps / sampleRate, msToSamples = 0.001 * sampleRate;
+    const double wow = wowMs.next(), flutter = flutterMs.next(), amp = amplitudeMs.next();
+    for (auto* smoother : { &rate, &spread, &wowRate })
+        smoother->skip (steps);
+    const double r = rate.getCurrent(), sp = spread.getCurrent();
+    wowPhase = fraction (wowPhase + wowRate.getCurrent() * dt);
+    flutterPhase = fraction (flutterPhase + flutterHz * dt);
+    drift += driftHz * dt;
+    const double sway = wow * (1.0 + std::sin (twoPi * wowPhase)) + flutter * (1.0 + std::sin (twoPi * flutterPhase));
+
+    std::array<double, maxVoices + 1> target;   // [0 .. 3] voices, [4] the direct signal through Sway
+    for (size_t v = 0; v < maxVoices; ++v)
+    {
+        auto& vo = voice[v];
+        vo.phase = fraction (vo.phase + r * (1.0 + rateOffset[v] * sp) * dt);
+        const double wander = driftAmount * dsp::smoothNoise (driftSeed + v, drift);
+        target[v] = msToSamples * (centreMs[v] + sway + amp * ((1.0 - driftAmount) * std::sin (twoPi * vo.phase) + wander));
+
+        vo.gain.skip (steps);
+        vo.pan.skip (steps);
+        const float p = vo.pan.getCurrent() * static_cast<float> (sp), g = vo.gain.getCurrent();
+        const float side[2] { g * std::sqrt (1.0f - p), g * std::sqrt (1.0f + p) };
+        for (size_t c = 0; c < 2; ++c)
+        {
+            if (jump)
+                vo.level[c] = side[c];
+            vo.levelStep[c] = (side[c] - vo.level[c]) / static_cast<float> (steps);
+        }
+    }
+    target[maxVoices] = dsp::SincDelay::minDelay + msToSamples * sway;
+
+    // After a re-anchoring while something sounds, positions glide over from where they were.
+    if (bridgeLeft > 0)
+    {
+        bridgeLeft = std::max (0, bridgeLeft - steps);
+        const double x = static_cast<double> (bridgeLeft) / bridgeLength;
+        for (size_t k = 0; k < target.size(); ++k)
+            target[k] += bridge[k] * x * x * (3.0 - 2.0 * x);
+    }
+    for (size_t k = 0; k < target.size(); ++k)
+    {
+        if (jump)
+            delay[k] = target[k];
+        delayStep[k] = (target[k] - delay[k]) / steps;
+    }
 }
 
 void BreezeModule::process (const AudioView& io, const ProcessContext& ctx) noexcept
@@ -118,20 +163,34 @@ void BreezeModule::process (const AudioView& io, const ProcessContext& ctx) noex
     const auto& t = ctx.transport;
     const bool playStarted = t.isPlaying && ! wasPlaying;
     wasPlaying = t.isPlaying;
-    bool startBridge = false;
     if (needsAnchor || playStarted)
     {
+        const auto before = delay;
+        const bool sounding = ! needsAnchor && quietSamples < quietLimit;
         anchor (t.currentLinePpq() * 60.0 / t.bpm);
-        startBridge = ! needsAnchor && quietSamples < quietLimit;
         bridgeLeft = 0;
+        updateControls (1, true);
+        if (sounding)
+        {
+            for (size_t k = 0; k < delay.size(); ++k)
+                bridge[k] = before[k] - delay[k];
+            bridgeLeft = bridgeLength;
+            delay = before;
+        }
+        controlLeft = 0;
         needsAnchor = false;
     }
 
     const int chans = std::min (io.numChannels, 2);
-    const double msToSamples = 0.001 * sampleRate;
-
     for (int i = 0; i < io.numSamples; ++i)
     {
+        if (controlLeft == 0)
+        {
+            updateControls (interval, false);
+            controlLeft = interval;
+        }
+        --controlLeft;
+
         float in[2] {};
         bool loud = false;
         for (int c = 0; c < chans; ++c)
@@ -142,48 +201,23 @@ void BreezeModule::process (const AudioView& io, const ProcessContext& ctx) noex
         }
         quietSamples = loud ? 0 : std::min (quietLimit, quietSamples + 1);
 
-        const double sway = nextSway();
-        const double r = rate.next(), sp = spread.next(), amp = amplitudeMs.next();
+        for (size_t k = 0; k < delay.size(); ++k)
+            delay[k] += delayStep[k];
         const float m = mix.next(), swayOn = swayBlend.next();
-        drift += driftHz / sampleRate;
-
-        // Read positions: [0 .. 3] voices, [4] the direct signal through Sway.
-        std::array<double, maxVoices + 1> delay;
-        std::array<float, maxVoices> gain;
-        for (size_t v = 0; v < maxVoices; ++v)
-        {
-            auto& vo = voice[v];
-            vo.phase = fraction (vo.phase + r * (1.0 + rateOffset[v] * sp) / sampleRate);
-            gain[v] = vo.gain.next();
-            const double wander = driftAmount * dsp::smoothNoise (driftSeed + v, drift);
-            delay[v] = msToSamples * (centreMs[v] + sway + amp * ((1.0 - driftAmount) * std::sin (twoPi * vo.phase) + wander));
-        }
-        delay[maxVoices] = dsp::SincDelay::minDelay + msToSamples * sway;
-
-        if (startBridge)
-        {
-            for (size_t k = 0; k < delay.size(); ++k)
-                bridge[k] = lastDelay[k] - delay[k];
-            bridgeLeft = bridgeLength;
-            startBridge = false;
-        }
-        if (bridgeLeft > 0)
-        {
-            const double b = static_cast<double> (bridgeLeft--) / bridgeLength;
-            for (size_t k = 0; k < delay.size(); ++k)
-                delay[k] += bridge[k] * b * b * (3.0 - 2.0 * b);
-        }
-        lastDelay = delay;
 
         float wet[2] {};
         for (size_t v = 0; v < maxVoices; ++v)
         {
-            const float p = voice[v].pan.next() * static_cast<float> (sp);
-            if (gain[v] <= 0.0f || m <= 0.0f)
+            auto& vo = voice[v];
+            for (size_t c = 0; c < 2; ++c)
+                vo.level[c] += vo.levelStep[c];
+            if (m <= 0.0f || (vo.level[0] <= 1.0e-6f && vo.level[1] <= 1.0e-6f))
                 continue;
-            const float side[2] { chans > 1 ? std::sqrt (1.0f - p) : 1.0f, std::sqrt (1.0f + p) };
-            for (int c = 0; c < chans; ++c)
-                wet[c] += gain[v] * side[c] * line[static_cast<size_t> (c)].read (sinc, delay[v]);
+            if (chans > 1)
+                for (size_t c = 0; c < 2; ++c)
+                    wet[c] += vo.level[c] * line[c].read (sinc, delay[v]);
+            else
+                wet[0] += 0.70710678f * std::sqrt (vo.level[0] * vo.level[0] + vo.level[1] * vo.level[1]) * line[0].read (sinc, delay[v]);
         }
 
         // Constant power with finite slopes at both ends (a square-root law would click there).

@@ -52,11 +52,12 @@ private:
     {
         double phase = 0.0;    // cycles, 0 .. 1
         LinearSmoother gain, pan;
+        std::array<float, 2> level {}, levelStep {};   // gain into each side
     };
 
     void apply (const BreezeSettings& s, bool snap) noexcept;
     void anchor (double seconds) noexcept;
-    double nextSway() noexcept;
+    void updateControls (int steps, bool jump) noexcept;
 
     dsp::SincTable sinc;
     std::array<dsp::SincDelay, 2> line;
@@ -67,7 +68,9 @@ private:
     double drift = 0.0, wowPhase = 0.0, flutterPhase = 0.0;
 
     // Read positions are bridged when the LFOs are re-anchored while something is sounding.
-    std::array<double, maxVoices + 1> lastDelay {}, bridge {};
+    std::array<double, maxVoices + 1> delay {}, delayStep {}, bridge {};
+    static constexpr int interval = 16;   // samples between LFO updates
+    int controlLeft = 0;
     int bridgeLeft = 0, bridgeLength = 1;
     int quietSamples = 0, quietLimit = 1;
 

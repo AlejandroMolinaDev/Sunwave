@@ -51,6 +51,7 @@ void ModuleSlot::reset() noexcept
     state = enabledTarget ? State::on : State::off;
     fadePos = enabledTarget ? fadeLength : 0;
     tailPlayed = 0;
+    effectLevel = 1.0f;
     dryDelay.reset();
     module->reset();
 }
@@ -65,6 +66,7 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
             module->reset();
             fadePos = -std::max (0, module->warmUpSamples());   // unheard until 0
             tailLength = 0;
+            effectLevel = 1.0f;
             state = State::fadingIn;
         }
         else if (state == State::fadingOut || state == State::tail)
@@ -121,7 +123,13 @@ void ModuleSlot::fadeTailModule (const AudioView& io, const ProcessContext& ctx)
         tailPlayed = fadePos > 0 ? 0 : tailPlayed + 1;
         const long long left = std::max (0LL, tailLength - tailPlayed);
         feedGain[static_cast<size_t> (i)] = static_cast<float> (fadePos) / static_cast<float> (fadeLength);
-        levelGain[static_cast<size_t> (i)] = left >= fadeOut ? 1.0f : static_cast<float> (left) / static_cast<float> (fadeOut);
+        // Switching on again, or a tail that grows, brings a fading effect back smoothly.
+        const float wanted = left >= fadeOut ? 1.0f : static_cast<float> (left) / static_cast<float> (fadeOut);
+        const float step = 1.0f / static_cast<float> (fadeLength);
+        effectLevel += std::clamp (wanted - effectLevel, -step, step);
+        if (std::abs (wanted - effectLevel) < 1.0e-7f)
+            effectLevel = wanted;
+        levelGain[static_cast<size_t> (i)] = effectLevel;
     }
 
     ProcessContext fading = ctx;
@@ -131,13 +139,13 @@ void ModuleSlot::fadeTailModule (const AudioView& io, const ProcessContext& ctx)
 
     if (state == State::fadingIn)
     {
-        if (fadePos == fadeLength)
+        if (fadePos == fadeLength && effectLevel >= 1.0f)
             state = State::on;
     }
     else if (fadePos == 0)
     {
         state = State::tail;
-        if (tailPlayed >= tailLength)
+        if (tailPlayed >= tailLength && effectLevel <= 0.0f)
         {
             state = State::off;
             module->reset();
