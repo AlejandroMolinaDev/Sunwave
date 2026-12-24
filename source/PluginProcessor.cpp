@@ -13,6 +13,8 @@ namespace
     const juce::Identifier uiScaleId { "uiScale" };
     const juce::Identifier oversamplingId { "oversampling" };
     const juce::Identifier lockedId { "lockedParameters" };
+    const juce::Identifier presetId { "preset" };
+    const juce::Identifier midiMapId { "midiMap" };
 
     void storeMax (std::atomic<float>& target, float value) noexcept
     {
@@ -98,7 +100,12 @@ SunwaveAudioProcessor::SunwaveAudioProcessor()
         width = m.get();
         widthSlot = &chain.add (std::move (m));
     }
-    startTimerHz (20);   // scenes (D-003)
+    for (auto& c : controllerTarget)
+        c.store (-1);
+    for (auto& v : controllerValue)
+        v.store (-1);
+    presetManager = std::make_unique<presets::PresetManager> (state, locks);
+    startTimerHz (30);   // scenes (D-003) and MIDI controllers
 }
 
 SunwaveAudioProcessor::~SunwaveAudioProcessor()
@@ -119,7 +126,70 @@ void SunwaveAudioProcessor::applyScene (int index)
             param->setValueNotifyingHost (param->convertTo0to1 (static_cast<float> (index)));
             param->endChangeGesture();
         }
-    presets::apply (state, scenes[static_cast<size_t> (index - 1)], lockedParameters);
+    presets::apply (state, scenes[static_cast<size_t> (index - 1)], locks);
+}
+
+int SunwaveAudioProcessor::indexOf (const juce::String& parameterId) const
+{
+    const auto* p = state.getParameter (parameterId);
+    return p != nullptr ? p->getParameterIndex() : -1;
+}
+
+void SunwaveAudioProcessor::startMidiLearn (const juce::String& parameterId)
+{
+    for (auto& v : controllerValue)
+        v.store (-1);   // only what moves from now on
+    learning.store (indexOf (parameterId));
+}
+
+void SunwaveAudioProcessor::clearMidiLearn (const juce::String& parameterId)
+{
+    const int index = indexOf (parameterId);
+    for (auto& c : controllerTarget)
+        if (c.load() == index)
+            c.store (-1);
+}
+
+bool SunwaveAudioProcessor::isLearning (const juce::String& parameterId) const
+{
+    const int index = learning.load();
+    return index >= 0 && index == indexOf (parameterId);
+}
+
+int SunwaveAudioProcessor::controllerFor (const juce::String& parameterId) const
+{
+    const int index = indexOf (parameterId);
+    for (size_t c = 0; c < controllerTarget.size(); ++c)
+        if (index >= 0 && controllerTarget[c].load() == index)
+            return static_cast<int> (c);
+    return -1;
+}
+
+void SunwaveAudioProcessor::noteControllers (const juce::MidiBuffer& midi) noexcept
+{
+    for (const auto metadata : midi)
+        if (metadata.numBytes == 3 && (metadata.data[0] & 0xf0) == 0xb0 && metadata.data[1] < 120)   // 120+ are channel modes
+            controllerValue[metadata.data[1]].store (metadata.data[2], std::memory_order_relaxed);
+}
+
+void SunwaveAudioProcessor::applyPendingChanges()
+{
+    applyPendingScene();
+    for (size_t c = 0; c < controllerValue.size(); ++c)
+    {
+        const int value = controllerValue[c].exchange (-1);
+        if (value < 0)
+            continue;
+        if (const int wanted = learning.exchange (-1); wanted >= 0)
+        {
+            for (auto& t : controllerTarget)   // one controller per parameter
+                if (t.load() == wanted)
+                    t.store (-1);
+            controllerTarget[c].store (wanted);
+        }
+        if (const int target = controllerTarget[c].load(); target >= 0 && target < getParameters().size())
+            getParameters()[target]->setValueNotifyingHost (static_cast<float> (value) / 127.0f);
+    }
 }
 
 void SunwaveAudioProcessor::applyPendingScene()
@@ -501,6 +571,7 @@ void SunwaveAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     for (int c = 0; c < chans; ++c)
         storeMax (ui.inputPeak[static_cast<size_t> (c)], sanitizeAndPeak (buffer.getWritePointer (c), numSamples));
 
+    noteControllers (midi);
     updateParameterTargets();
 
     // Hosts may send blocks larger than announced: process in prepared-size chunks.
@@ -600,10 +671,14 @@ void SunwaveAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty (stateVersionId, stateVersion, nullptr);
     tree.setProperty (uiScaleId, static_cast<double> (uiScale.load()), nullptr);
     tree.setProperty (oversamplingId, oversampling.load(), nullptr);
-    juce::StringArray locked;
-    for (const auto& pid : lockedParameters)
-        locked.add (pid);
-    tree.setProperty (lockedId, locked.joinIntoString (" "), nullptr);
+    tree.setProperty (lockedId, locks.toString(), nullptr);
+    tree.setProperty (presetId, presetManager->currentName(), nullptr);
+    juce::StringArray map;
+    for (size_t c = 0; c < controllerTarget.size(); ++c)
+        if (const int target = controllerTarget[c].load(); target >= 0 && target < getParameters().size())
+            if (const auto* p = dynamic_cast<const juce::AudioProcessorParameterWithID*> (getParameters()[target]))
+                map.add (juce::String (c) + ":" + p->paramID);
+    tree.setProperty (midiMapId, map.joinIntoString (" "), nullptr);
     if (const auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -618,10 +693,13 @@ void SunwaveAudioProcessor::setStateInformation (const void* data, int sizeInByt
     // Future versions migrate older states here (tree[stateVersionId] < stateVersion).
     uiScale.store (juce::jlimit (0.75f, 2.0f, static_cast<float> (static_cast<double> (tree.getProperty (uiScaleId, 1.0)))));
     setOversampling (static_cast<int> (tree.getProperty (oversamplingId, 4)));
-    lockedParameters.clear();
-    for (const auto& pid : juce::StringArray::fromTokens (tree.getProperty (lockedId).toString(), " ", ""))
-        if (pid.isNotEmpty())
-            lockedParameters.insert (pid);
+    locks.fromString (tree.getProperty (lockedId).toString());
+    presetManager->restoreName (tree.getProperty (presetId, "Init").toString());
+    for (auto& c : controllerTarget)
+        c.store (-1);
+    for (const auto& pair : juce::StringArray::fromTokens (tree.getProperty (midiMapId).toString(), " ", ""))
+        if (const int cc = pair.upToFirstOccurrenceOf (":", false, false).getIntValue(); pair.contains (":") && cc >= 0 && cc < 128)
+            controllerTarget[static_cast<size_t> (cc)].store (indexOf (pair.fromFirstOccurrenceOf (":", false, false)));
     // The project already holds the scene's (possibly edited) values: loading must not re-apply it.
     const auto sceneNode = tree.getChildWithProperty ("id", params::id::scene);
     appliedScene.store (juce::roundToInt (static_cast<float> (sceneNode.getProperty ("value", 0.0f))));

@@ -53,6 +53,10 @@ file(GLOB_RECURSE SUNWAVE_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/source/*.h")
 target_sources(Sunwave PRIVATE ${SUNWAVE_SOURCES})
+juce_add_binary_data(SunwaveFonts HEADER_NAME SunwaveFonts.h NAMESPACE SunwaveFonts SOURCES
+    resources/fonts/Nunito-Regular.ttf
+    resources/fonts/Nunito-Bold.ttf)
+set_target_properties(SunwaveFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(Sunwave PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
 
 target_compile_definitions(Sunwave PUBLIC
@@ -71,6 +75,7 @@ target_link_libraries(Sunwave
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
+        SunwaveFonts
         clap_juce_extensions
     PUBLIC
         juce::juce_recommended_config_flags

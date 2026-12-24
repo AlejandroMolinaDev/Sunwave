@@ -249,7 +249,7 @@ TEST_CASE ("Scenes: complete, respect locks and the song's settings, and a proje
     host.setParam (id::inputGain, 3.0f);
     host.setParam (id::islandKey, 6.0f);
     host.setParam (id::echoTimeMs, 777.0f);
-    host.proc->getLockedParameters().insert (id::shoreMix);
+    host.proc->getLocks().set (id::shoreMix, true);
     host.setParam (id::shoreMix, 11.0f);
     host.setParam (id::scene, 4.0f);   // as a host automation would
     host.proc->applyPendingScene();
@@ -268,7 +268,7 @@ TEST_CASE ("Scenes: complete, respect locks and the song's settings, and a proje
     other.proc->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     other.proc->applyPendingScene();
     CHECK_THAT (other.proc->getState().getRawParameterValue (id::echoFeedback)->load(), WithinAbs (20.0, 0.05));
-    CHECK (other.proc->getLockedParameters().count (id::shoreMix) == 1);
+    CHECK (other.proc->getLocks().contains (id::shoreMix));
 
     // Every value in every scene exists and is inside its range.
     for (const auto& s : presets::factoryScenes())

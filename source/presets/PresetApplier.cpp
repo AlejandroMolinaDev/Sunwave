@@ -16,12 +16,12 @@ bool belongsToSong (const juce::String& pid)
     return false;
 }
 
-void apply (juce::AudioProcessorValueTreeState& state, const Preset& preset, const std::set<juce::String>& locked)
+void apply (juce::AudioProcessorValueTreeState& state, const Preset& preset, const ParameterLocks& locked)
 {
     for (auto* p : state.processor.getParameters())
     {
         auto* param = dynamic_cast<juce::RangedAudioParameter*> (p);
-        if (param == nullptr || belongsToSong (param->paramID) || locked.count (param->paramID) > 0)
+        if (param == nullptr || belongsToSong (param->paramID) || locked.contains (param->paramID))
             continue;
         float value = param->getDefaultValue();
         for (const auto& [pid, real] : preset.values)

@@ -17,4 +17,12 @@ struct Preset
 /** The eight scenes, in the order of the `scene` choice parameter (never reorder; 0 = None). */
 const std::vector<Preset>& factoryScenes();
 
+/** The 48 factory presets: six categories of eight, in browser order. */
+struct Category
+{
+    const char* name;
+    std::vector<Preset> presets;
+};
+const std::vector<Category>& factoryPresets();
+
 } // namespace sunwave::presets

@@ -18,7 +18,7 @@
 #include "modules/width/WidthModule.h"
 #include "params/Macros.h"
 #include "params/ParameterLayout.h"
-#include "presets/PresetApplier.h"
+#include "presets/PresetManager.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <clap-juce-extensions/clap-juce-extensions.h>
@@ -97,7 +97,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // --- Sunwave ---------------------------------------------------------
-    static constexpr int stateVersion = 6;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE; 4: ECHO, SHORE; 5: ISLAND; 6: SEA, macros, scenes
+    static constexpr int stateVersion = 7;   // 2: phase-2 parameters + oversampling; 3: BREEZE, TIDE; 4: ECHO, SHORE; 5: ISLAND; 6: SEA, macros, scenes; 7: preset name, locks, MIDI map
     static constexpr double tailMargin = 1.5;   // SPEC 12: real tail x 1.5
 
     juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
@@ -120,8 +120,20 @@ public:
     void applyScene (int index);
     /** Applies the scene parameter if it moved since the last scene (a timer does this, D-003). */
     void applyPendingScene();
-    /** Parameters that scenes and presets must not touch. Message thread. */
-    std::set<juce::String>& getLockedParameters() noexcept { return lockedParameters; }
+    /** Parameters that scenes and presets must not touch. */
+    presets::ParameterLocks& getLocks() noexcept { return locks; }
+    /** Factory and user presets, A/B, favourites, theme. Message thread. */
+    presets::PresetManager& getPresets() noexcept { return *presetManager; }
+
+    // MIDI Learn (message thread): the next controller that moves is assigned to the parameter.
+    // The audio thread only notes controller values; a timer applies them.
+    void startMidiLearn (const juce::String& parameterId);
+    void cancelMidiLearn() noexcept { learning.store (-1); }
+    void clearMidiLearn (const juce::String& parameterId);
+    [[nodiscard]] bool isLearning (const juce::String& parameterId) const;
+    [[nodiscard]] int controllerFor (const juce::String& parameterId) const;   // -1 = none
+    /** Applies pending controllers and scenes (what the timer does). */
+    void applyPendingChanges();
 
     /** ISLAND, for the UI (which notes its voices are on). */
     const island::IslandModule& getIsland() const noexcept { return *island; }
@@ -146,7 +158,9 @@ private:
     void applyModuleSettings (bool snap) noexcept;
     void applyBreezeSettings (bool snap) noexcept;
     void applyTideSettings (bool snap) noexcept;
-    void timerCallback() override { applyPendingScene(); }
+    void timerCallback() override { applyPendingChanges(); }
+    [[nodiscard]] int indexOf (const juce::String& parameterId) const;
+    void noteControllers (const juce::MidiBuffer& midi) noexcept;
     void updateMacros (bool snap) noexcept;
     void applySeaSettings (bool snap) noexcept;
     void applyIslandSettings (bool snap) noexcept;
@@ -197,7 +211,11 @@ private:
     dsp::SvfCoeffs highPassC;
 
     std::atomic<int> appliedScene { 0 };
-    std::set<juce::String> lockedParameters;
+    presets::ParameterLocks locks;
+    std::unique_ptr<presets::PresetManager> presetManager;
+    std::array<std::atomic<int>, 128> controllerTarget;  // controller -> parameter index, -1 = none
+    std::array<std::atomic<int>, 128> controllerValue;   // last value not applied yet, -1 = none
+    std::atomic<int> learning { -1 };                    // parameter waiting for a controller
 
     // TIDE's fourth destination: WAVE comes before TIDE in the chain, so its Drive is moved by a
     // twin of TIDE's LFO, evaluated at the musical time of the audio inside WAVE.
