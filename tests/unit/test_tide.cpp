@@ -332,3 +332,121 @@ TEST_CASE ("TIDE: no clicks when its settings change, no allocations, mono works
         REQUIRE (std::isfinite (y.getSample (0, i)));
     CHECK (maxSecondDifference (y.getReadPointer (0), 3000, 120000) < 0.02);
 }
+
+TEST_CASE ("TIDE bars: odd meters keep the downbeat, a new time signature does not step", "[tide][sync]")
+{
+    SECTION ("7/8 with swing: every downbeat is a crest")
+    {
+        TestHost host;
+        tremolo (host, 0.0f, rateBar);
+        host.setParam (id::tideSwing, 50.0f);
+        host.playHead.sigNum = 7;
+        host.playHead.sigDen = 8;
+        host.prepare (sr, 512);
+        const int lat = host.proc->getLatencySamples();
+        const double bar = 3.5 * beatSamples;
+        const int n = static_cast<int> (4.5 * bar);
+        auto y = constant (2, n + lat, 0.5f);
+        host.process (y);
+        for (int k = 1; k <= 4; ++k)
+            CHECK (lfoAt (y, lat, static_cast<int> (std::lround (k * bar))) > 0.9999);
+    }
+    for (float rate : { 9.0f, 10.0f })   // 2 and 4 bars
+    {
+        CAPTURE (rate);
+        TestHost host;
+        tremolo (host, 0.0f, rate);
+        host.playHead.ppq = 11.0;
+        host.prepare (sr, 64);
+        auto y = constant (2, 96000, 0.5f);
+        const int change = static_cast<int> (beatSamples) / 64 * 64;
+        host.processRange (y, 0, change);
+        host.playHead.sigNum = 3;
+        host.processRange (y, change, 96000 - change);
+        float step = 0.0f;
+        for (int i = 200; i < 96000; ++i)
+            step = std::max (step, std::abs (y.getSample (0, i) - y.getSample (0, i - 1)));
+        CHECK (step < 0.004f);
+    }
+}
+
+TEST_CASE ("TIDE: switches while it modulates do not click, and Depth scales every destination", "[tide]")
+{
+    SECTION ("auto-gain toggled while the drive is modulated")
+    {
+        for (float curve : { 0.0f, 1.0f })
+        {
+            CAPTURE (curve);
+            TestHost host (1, 1, sr, 256);
+            tremolo (host, 0.0f, rate2);
+            host.setParam (id::tideVolume, 0.0f);
+            host.setParam (id::tideWave, 1.0f);
+            host.setParam (id::waveOn, 1.0f);
+            host.setParam (id::waveCurve, curve);
+            host.setParam (id::waveDrive, 24.0f);
+            host.prepare (sr, 256);
+            auto y = sine (1, 72000, 220.0, 0.02, sr);
+            host.processRange (y, 0, 36055);
+            host.setParam (id::waveAutoGain, 0.0f);
+            host.processRange (y, 36055, 72000 - 36055);
+            const float* x = y.getReadPointer (0);
+            const double steady = std::max (maxSecondDifference (x, 24000, 36000), maxSecondDifference (x, 60000, 72000));
+            CHECK (maxSecondDifference (x, 36055, 40000) < 1.5 * steady + 1.0e-4);
+        }
+    }
+    SECTION ("filter depth automated through 0 % keeps filtering")
+    {
+        TestHost host (1, 1, sr, 128);
+        tremolo (host, 0.0f, 10.0f);
+        host.setParam (id::tideVolume, 0.0f);
+        host.setParam (id::tideFilter, 10.0f);
+        host.setParam (id::tideCutoff, 200.0f);
+        host.setParam (id::tideResonance, 0.0f);
+        host.prepare (sr, 128);
+        auto y = sine (1, 48000, 5000.0, 0.5, sr);
+        host.processRange (y, 0, 24000);
+        host.setParam (id::tideFilter, 0.0f);
+        host.processRange (y, 24000, 1280);
+        host.setParam (id::tideFilter, -10.0f);
+        host.processRange (y, 25280, 48000 - 25280);
+        CHECK (toDb (y.getMagnitude (0, 12000, 36000) / 0.5) < -40.0);
+    }
+    SECTION ("depth 0 is a null")
+    {
+        TestHost host;
+        tremolo (host, 3.0f, rate2);
+        host.setParam (id::tideFilter, 50.0f);
+        host.setParam (id::tidePan, 50.0f);
+        host.setParam (id::tideDepth, 0.0f);
+        host.prepare (sr, 512);
+        const auto in = makeTestSignal (2, 24000, sr, 4);
+        auto y = in;
+        host.process (y);
+        CHECK (bitIdentical (y, delayedBy (in, host.proc->getLatencySamples())));
+    }
+    SECTION ("free mode: Wave's LFO stays in phase with TIDE's after a rate change")
+    {
+        auto run = [] (bool early)
+        {
+            TestHost host (1, 1, sr, 512);
+            tremolo (host, 0.0f, rate2);
+            host.setParam (id::tideVolume, 0.0f);
+            host.setParam (id::tideSync, 0.0f);
+            host.setParam (id::waveOn, 1.0f);
+            host.setParam (id::tideWave, early ? 80.0f : 0.0f);
+            host.prepare (sr, 512);
+            auto y = sine (1, 144384, 220.0, 0.1, sr);
+            host.processRange (y, 0, 38400);
+            host.setParam (id::tideRateHz, 1.7f);
+            host.processRange (y, 38400, 38400);
+            host.setParam (id::tideWave, 80.0f);
+            host.processRange (y, 76800, 144384 - 76800);
+            return y;
+        };
+        const auto a = run (true), b = run (false);
+        float diff = 0.0f;   // the 400 ms auto-gain memory is the only other difference
+        for (int i = 134384; i < 144384; ++i)
+            diff = std::max (diff, std::abs (a.getSample (0, i) - b.getSample (0, i)));
+        CHECK (diff < 0.003f);
+    }
+}

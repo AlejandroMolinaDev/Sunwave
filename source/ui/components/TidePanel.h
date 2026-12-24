@@ -43,6 +43,8 @@ public:
                 utf8 ("RESONANCE: realza el punto de corte. Un poco da car\xc3\xa1" "cter de synth cl\xc3\xa1sico; mucho silba, \xc3\xbatil en transiciones de reggaet\xc3\xb3n.")),
           wave (p.getState(), params::id::tideWave, "Wave",
                 utf8 ("WAVE: mueve el DRIVE de WAVE hasta 12 dB (enciende tambi\xc3\xa9n WAVE). Hace que un lead o un bajo muerda en el golpe del dembow.")),
+          depth (p.getState(), params::id::tideDepth, "Depth",
+                 utf8 ("DEPTH: cu\xc3\xa1nto act\xc3\xba" "a TIDE en total, sobre todos sus destinos a la vez. Automat\xc3\xadzalo para que el movimiento crezca hacia el drop.")),
           type (p.getState(), params::id::tideFilterType, "Type",
                 utf8 ("TYPE: Low Pass apaga los agudos, Band Pass deja solo el centro (efecto radio), High Pass quita los graves, ideal antes del drop.")),
           slope (p.getState(), params::id::tideFilterSlope, "Slope",
@@ -50,7 +52,7 @@ public:
           syncParam (p.getState().getRawParameterValue (params::id::tideSync)),
           onParam (p.getState().getRawParameterValue (params::id::tideOn))
     {
-        for (auto* c : std::initializer_list<juce::Component*> { &power, &shape, &sync, &rate, &rateHz, &swing, &volume, &pan, &filter, &cutoff, &reso, &wave, &type, &slope })
+        for (auto* c : std::initializer_list<juce::Component*> { &power, &shape, &sync, &rate, &rateHz, &swing, &volume, &pan, &filter, &cutoff, &reso, &wave, &depth, &type, &slope })
             addAndMakeVisible (c);
         setOpaque (true);
         refresh();
@@ -103,6 +105,7 @@ public:
         placeRow ({ &rate, &swing, &volume, &pan }, grid * 11);
         rate.setBounds (rate.getBounds().withSizeKeepingCentre (columnW, grid * 6));
         placeRow ({ &filter, &cutoff, &reso, &wave }, grid * 11);
+        depth.setBounds (r.withHeight (grid * 11).removeFromRight (columnW));
         auto bottom = r.removeFromTop (grid * 6);
         type.setBounds (bottom.removeFromLeft (columnW + grid * 2));
         slope.setBounds (bottom.removeFromLeft (columnW));
@@ -114,7 +117,7 @@ private:
     ChoiceBox shape;
     FlatToggle sync;
     ChoiceBox rate;
-    ValueKnob rateHz, swing, volume, pan, filter, cutoff, reso, wave;
+    ValueKnob rateHz, swing, volume, pan, filter, cutoff, reso, wave, depth;
     ChoiceBox type, slope;
     std::atomic<float>* syncParam = nullptr;
     std::atomic<float>* onParam = nullptr;

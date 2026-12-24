@@ -375,8 +375,12 @@ Sin el arreglo falla igual que en macOS.
   mover Rate daría saltos enormes. Se anclan a la posición de la canción:
   - TIDE, al empezar, saltar o dar la vuelta al loop.
   - BREEZE, solo al empezar la reproducción: un chorus que saltara en cada loop haría ruido.
+    Se ancla a la línea nueva (`currentLinePpq`), sin importar cuánto estuvo parado el host.
   - En los dos casos, dos renders desde el mismo punto son idénticos.
-- Un salto de fase, o un cambio de forma o de Rate, se cubre con un puente de 5 ms.
+- Un salto de fase, o un cambio de forma, de Rate o de compás, se cubre con un puente de 5 ms.
+- En ciclos de compases, el Swing empieza a contar en cada barra. En compases impares (5/8,
+  7/8) la última corchea queda recta, así que el tiempo fuerte nunca se retrasa.
+- Límite conocido: con dos saltos en menos de 60 muestras solo se recuerda el último.
 - Con otra partición de bloques TIDE coincide a < 10⁻⁶, no bit a bit: el host da su posición
   una vez por bloque y el último bit de ese número depende de dónde cae. BREEZE sí es
   bit-idéntico.
@@ -386,7 +390,11 @@ Sin el arreglo falla igual que en macOS.
   LFO gemelo, evaluado a la hora musical del audio que está dentro de WAVE. El motor lo lee
   una vez cada 64 muestras sobremuestreadas, en posiciones absolutas. El auto-gain sigue al
   drive modulado.
-- **Filter a 0 %** saca el filtro del camino. Con todas las profundidades en 0, TIDE es un
+- **El LFO gemelo corre siempre que TIDE está encendido,** así que en modo libre no pierde la
+  fase. Con el drive modulado, el auto-gain y Symmetry se deslizan en 20 ms.
+- **Depth** es la profundidad global que pide el SPEC (11.2): multiplica los 4 destinos.
+- **Filter a 0 %** durante 100 ms saca el filtro del camino; una automatización que cruza el
+  0 no lo abre. Con todas las profundidades en 0, TIDE es un
   null bit-exacto. Los coeficientes se calculan por muestra, sin escalones.
 - **Volume** solo atenúa y **Pan** es de potencia constante.
 - **Dembow** reparte 3-3-2 en 8 pasos por ciclo: con Rate en 1/2 (el valor por defecto) son
@@ -405,3 +413,6 @@ Sin el arreglo falla igual que en macOS.
   deriva lenta es un hash de su número de ciclo.
 - Mix y Pan usan seno y coseno: la raíz cuadrada tiene pendiente infinita en los extremos y
   daba un click al llegar a 100 %.
+- **Encendido:** el módulo corre 65 ms en silencio para llenar sus líneas de retardo, y luego
+  entra con el fade de 30 ms (`Module::warmUpSamples`). Sin eso, encenderlo sobre una nota daba
+  un click de 0.3 y un hueco. Al entrar, los valores que cambiaron apagado se aplican de golpe.

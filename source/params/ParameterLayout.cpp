@@ -168,6 +168,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     for (const auto& d : tide::divisions)
         divisionNames.add (d.name);
     layout.add (makeBool (id::tideOn, "Tide On", false, versionPhase3));
+    add3 (id::tideDepth, "Tide Depth", percent, 100.0f, "%", formatPercent);
     choice3 (id::tideShape, "Tide Shape", { "Sine", "Triangle", "Swell", "Dembow", "Random" }, 0);
     layout.add (makeBool (id::tideSync, "Tide Sync", true, versionPhase3));
     choice3 (id::tideRate, "Tide Rate", divisionNames, 7);   // 1/2: Dembow steps are sixteenths
@@ -215,6 +216,7 @@ ParamRefs::ParamRefs (juce::AudioProcessorValueTreeState& state)
       breezeWowRate (state.getRawParameterValue (id::breezeWowRate)),
       breezeFlutter (state.getRawParameterValue (id::breezeFlutter)),
       tideOn (state.getRawParameterValue (id::tideOn)),
+      tideDepth (state.getRawParameterValue (id::tideDepth)),
       tideShape (state.getRawParameterValue (id::tideShape)),
       tideSync (state.getRawParameterValue (id::tideSync)),
       tideRate (state.getRawParameterValue (id::tideRate)),
@@ -233,7 +235,7 @@ ParamRefs::ParamRefs (juce::AudioProcessorValueTreeState& state)
                      waveMorphPercent, waveMixPercent, waveAutoGain, toneOn, toneSunlightDb, toneAirDb, widthOn,
                      widthPercent, widthMonoBass, limiterOn,
                      breezeOn, breezeVoices, breezeRate, breezeDepth, breezeSpread, breezeMix, breezeWow, breezeWowRate, breezeFlutter,
-                     tideOn, tideShape, tideSync, tideRate, tideRateHz, tideSwing, tideVolume,
+                     tideOn, tideDepth, tideShape, tideSync, tideRate, tideRateHz, tideSwing, tideVolume,
                      tidePan, tideWave, tideFilter, tideFilterType, tideFilterSlope, tideCutoff, tideResonance })
     {
         jassert (p != nullptr);

@@ -54,6 +54,7 @@ namespace id
 
     // Phase 3: TIDE
     inline constexpr const char* tideOn          = "tide_on";
+    inline constexpr const char* tideDepth       = "tide_depth";
     inline constexpr const char* tideShape       = "tide_shape";
     inline constexpr const char* tideSync        = "tide_sync";
     inline constexpr const char* tideRate        = "tide_rate";

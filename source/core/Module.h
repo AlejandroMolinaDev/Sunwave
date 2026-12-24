@@ -55,6 +55,10 @@ public:
     [[nodiscard]] virtual int latencySamples() const noexcept { return 0; }
     [[nodiscard]] virtual double tailSeconds() const noexcept { return 0.0; }
     [[nodiscard]] virtual bool hasTail() const noexcept { return false; }
+
+    /** Samples the module must run unheard after being switched on (to fill its delay lines)
+     *  before ModuleSlot fades it in. Not for tail modules, whose input is faded instead. */
+    [[nodiscard]] virtual int warmUpSamples() const noexcept { return 0; }
 };
 
 } // namespace sunwave

@@ -57,6 +57,7 @@ la misma con los dos factores (D-004).
 | `breeze_wow_rate` | Breeze Wow Rate | 0.2 … 3 (centro 0.8) | Hz | 0.6 | |
 | `breeze_flutter` | Breeze Flutter | 0 … 100 | % | 0 | 6.3 Hz, hasta 4 cents |
 | `tide_on` | Tide On | on/off | — | off | |
+| `tide_depth` | Tide Depth | 0 … 100 | % | 100 | Profundidad global: multiplica los 4 destinos |
 | `tide_shape` | Tide Shape | Sine, Triangle, Swell, Dembow, Random | — | Sine | **No reordenar nunca** |
 | `tide_sync` | Tide Sync | on/off | — | on | off = `tide_rate_hz` |
 | `tide_rate` | Tide Rate | 1/16, 1/8T, 1/8, 1/4T, 1/8D, 1/4, 1/4D, 1/2, 1, 2 y 4 compases | — | 1/2 | Duración del ciclo; con 1/2, Dembow va en semicorcheas. **No reordenar nunca** |
@@ -65,7 +66,7 @@ la misma con los dos factores (D-004).
 | `tide_volume_depth` | Tide Volume | −100 … +100 | % | +40 | Solo atenúa; negativo = baja en el golpe |
 | `tide_pan_depth` | Tide Pan | −100 … +100 | % | 0 | Potencia constante |
 | `tide_wave_depth` | Tide Wave | −100 … +100 | % | 0 | ±12 dB sobre Wave Drive (necesita WAVE encendido) |
-| `tide_filter_depth` | Tide Filter | −100 … +100 | % | 0 | ±4 octavas; a 0 % el filtro sale del camino |
+| `tide_filter_depth` | Tide Filter | −100 … +100 | % | 0 | ±4 octavas; tras 100 ms en 0 % el filtro sale del camino |
 | `tide_filter_type` | Tide Filter Type | Low Pass, Band Pass, High Pass | — | Low Pass | **No reordenar nunca** |
 | `tide_filter_slope` | Tide Filter Slope | 12 dB, 24 dB | — | 12 dB | **No reordenar nunca** |
 | `tide_cutoff` | Tide Cutoff | 40 … 18000 (centro 850) | Hz | 2000 | |

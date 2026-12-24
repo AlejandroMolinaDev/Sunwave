@@ -217,10 +217,9 @@ void WaveEngine::startCurveFade() noexcept
     curveFade.snapTo (0.0f);
     curveFade.setTarget (1.0f);
     fadingCurve = true;
-    auto ag = [this] (Curve c) { return target.autoGain ? autogain::lookup (c, effectiveDriveDb, target.symmetry) : 1.0; };
     agPreviousSmoother.snapTo (agCurrentSmoother.getCurrent());        // the old curve keeps its gain...
-    agPreviousSmoother.setTarget (static_cast<float> (ag (previousCurve)));
-    agCurrentSmoother.snapTo (static_cast<float> (ag (currentCurve)));  // ...the new one starts with its own
+    agPreviousSmoother.setTarget (static_cast<float> (autoGainFor (previousCurve)));
+    agCurrentSmoother.snapTo (static_cast<float> (autoGainFor (currentCurve)));  // ...the new one starts with its own
 }
 
 void WaveEngine::copyAdaptiveStateFrom (const WaveEngine& other) noexcept
@@ -348,14 +347,25 @@ void WaveEngine::updateChunkCoefficients() noexcept
         trimSmoother.setTarget (static_cast<float> (std::clamp (std::sqrt (envIn / envWet), trimMin, trimMax)));
 }
 
+/** Static auto-gain of a curve now. Under drive modulation its on/off switch and Symmetry glide
+ *  (the gains then follow the drive every chunk, too fast to hide a step). */
+double WaveEngine::autoGainFor (Curve c) const noexcept
+{
+    if (! driveModActive)
+        return target.autoGain ? autogain::lookup (c, target.driveDb, target.symmetry) : 1.0;
+    return 1.0 + glidedAutoGain * (autogain::lookup (c, effectiveDriveDb, symmetrySmoother.getCurrent()) - 1.0);
+}
+
 void WaveEngine::applyDriveModulation (int baseIndex) noexcept
 {
+    const double autoGainTarget = target.autoGain ? 1.0 : 0.0;
     const double offset = driveMod != nullptr ? driveMod[baseIndex] : 0.0;
     if (driveMod == nullptr)
     {
         // Leave only once the smoothers rest on the plain Drive: until then a missing buffer acts
         // like one full of zeros, so the block where TIDE stops sending it makes no difference.
-        if (driveModActive && exactlyEqual (effectiveDriveDb, target.driveDb) && exactlyEqual (glidedDriveDb, target.driveDb))
+        if (driveModActive && exactlyEqual (effectiveDriveDb, target.driveDb) && exactlyEqual (glidedDriveDb, target.driveDb)
+            && exactlyEqual (glidedAutoGain, autoGainTarget) && ! symmetrySmoother.isSmoothing())
         {
             driveModActive = false;
             updateTargets (false);
@@ -366,19 +376,23 @@ void WaveEngine::applyDriveModulation (int baseIndex) noexcept
     if (! driveModActive)
     {
         driveModActive = true;
+        glidedAutoGain = autoGainTarget;
         glidedDriveDb = 20.0 * std::log10 (std::max (1.0e-6, static_cast<double> (driveSmoother.getCurrent())));
     }
 
     // One value per chunk (1/3 ms at 48 kHz), reached with a linear ramp at the end of the chunk.
-    glidedDriveDb += (target.driveDb - glidedDriveDb) * std::min (1.0, 3.0 * chunk / (rampSeconds * osRate));
+    const double glide = std::min (1.0, 3.0 * chunk / (rampSeconds * osRate));
+    glidedDriveDb += (target.driveDb - glidedDriveDb) * glide;
+    glidedAutoGain += (autoGainTarget - glidedAutoGain) * glide;
+    if (std::abs (autoGainTarget - glidedAutoGain) < 1.0e-5)
+        glidedAutoGain = autoGainTarget;
     if (std::abs (target.driveDb - glidedDriveDb) < 1.0e-4)
         glidedDriveDb = target.driveDb;
     effectiveDriveDb = std::clamp (glidedDriveDb + offset, 0.0, 24.0);
-    auto ag = [this] (Curve c) { return target.autoGain ? autogain::lookup (c, effectiveDriveDb, target.symmetry) : 1.0; };
     driveSmoother.rampTo (static_cast<float> (std::pow (10.0, effectiveDriveDb / 20.0)), chunk);
-    agCurrentSmoother.rampTo (static_cast<float> (ag (currentCurve)), chunk);
-    agPreviousSmoother.rampTo (static_cast<float> (ag (previousCurve)), chunk);
-    agRoundSmoother.rampTo (static_cast<float> (ag (Curve::round)), chunk);
+    agCurrentSmoother.rampTo (static_cast<float> (autoGainFor (currentCurve)), chunk);
+    agPreviousSmoother.rampTo (static_cast<float> (autoGainFor (previousCurve)), chunk);
+    agRoundSmoother.rampTo (static_cast<float> (autoGainFor (Curve::round)), chunk);
     glassAmountSmoother.rampTo (static_cast<float> (glassAmount (effectiveDriveDb)), chunk);
 }
 

@@ -10,6 +10,7 @@ void TideModule::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
     lfo.prepare (sampleRate);
+    filterRestLimit = static_cast<int> (0.1 * sampleRate);
     for (auto* s : { &volume, &pan, &filter, &filterBlend, &steep, &cutoffOctave, &resonance, &lowWeight, &bandWeight, &highWeight })
         s->prepare (sampleRate, rampSeconds);
     reset();
@@ -18,6 +19,8 @@ void TideModule::prepare (const ProcessSpec& spec)
 void TideModule::reset() noexcept
 {
     lfo.reset();
+    for (auto* s : { &volume, &pan, &filter, &filterBlend, &steep, &cutoffOctave, &resonance, &lowWeight, &bandWeight, &highWeight })
+        s->snapTo (s->getTarget());
     ch = {};
     uiValue.store (0.0f, std::memory_order_relaxed);
 }
@@ -29,7 +32,15 @@ void TideModule::apply (const TideSettings& s, bool snap) noexcept
     set (volume, s.volumeDepth);
     set (pan, s.panDepth);
     set (filter, s.filterDepth);
-    set (filterBlend, exactlyEqual (s.filterDepth, 0.0f) ? 0.0f : 1.0f);
+    if (! exactlyEqual (s.filterDepth, 0.0f))
+    {
+        filterRest = 0;
+        set (filterBlend, 1.0f);
+    }
+    else if (snap)
+    {
+        set (filterBlend, 0.0f);
+    }
     set (steep, s.steepFilter ? 1.0f : 0.0f);
     set (cutoffOctave, std::log2 (std::max (1.0f, s.cutoffHz)));
     set (resonance, s.resonance);
@@ -47,6 +58,8 @@ void TideModule::processFilter (const AudioView& io, int start, int n, const flo
     {
         const double depth = filter.next(), octave = cutoffOctave.next(), reso = resonance.next();
         const double wl = lowWeight.next(), wb = bandWeight.next(), wh = highWeight.next();
+        if (exactlyEqual (filter.getTarget(), 0.0f) && ++filterRest == filterRestLimit)
+            filterBlend.setTarget (0.0f);
         const float blend = filterBlend.next();
         const float steepness = steep.next();
         if (exactlyEqual (blend, 0.0f))

@@ -25,7 +25,8 @@ struct TideSettings
 /**
  * TIDE: tempo-synced movement of a filter, the volume and the panning (its fourth destination,
  * WAVE's drive, is applied by the processor because WAVE comes earlier in the chain).
- * Every depth is bipolar; a destination at depth 0 is out of the signal path, so with all depths
+ * Every depth is bipolar; a destination at depth 0 is out of the signal path (the filter
+ * leaves after resting there for 100 ms, so automation can cross 0 % without opening it), so with all depths
  * at 0 the module is a bit-exact pass-through.
  */
 class TideModule final : public Module
@@ -55,6 +56,7 @@ private:
     TideLfo lfo;
     LinearSmoother volume, pan, filter, filterBlend, steep, cutoffOctave, resonance;
     LinearSmoother lowWeight, bandWeight, highWeight;
+    int filterRest = 0, filterRestLimit = 4800;   // samples spent at depth 0 (see processFilter)
     double sampleRate = 48000.0;
     std::atomic<float> uiValue { 0.0f };
 };

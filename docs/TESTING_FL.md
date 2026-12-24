@@ -138,11 +138,12 @@ Los ejemplos ya renderizados están en `Sunwave-renders`, carpeta `phase3/`.
       tres tipos y 12/24 dB.
 - [ ] **PAN** a 50 %: se mueve de lado a lado sin cambiar de volumen.
 - [ ] Enciende también WAVE y sube **WAVE** en TIDE: la saturación muerde en el golpe.
+- [ ] **DEPTH** sube o baja todos los movimientos a la vez; al 0 % no se mueve nada.
 - [ ] Apaga **SYNC**: aparece la perilla en Hz y deja de seguir el tempo.
 
 ### 2. BREEZE (pestaña BREEZE)
 - [ ] En un pad, **SPREAD** al 100 % con 4 voces suena muy ancho y sin zumbido.
-- [ ] Mueve todas las perillas mientras suena: sin clicks.
+- [ ] Mueve todas las perillas, y enciende y apaga BREEZE, mientras suena: sin clicks ni cortes.
 - [ ] **MIX** al 0 % y **WOW** a 12 ct: vibrato de cinta en todo el sonido.
 - [ ] Con BREEZE y TIDE apagados, el sonido es idéntico al bypass.
 

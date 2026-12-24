@@ -19,6 +19,7 @@ public:
     void prepare (double sampleRate, double seconds) noexcept { coeff = 1.0 - std::exp (-1.0 / (seconds * sampleRate)); snapTo (target); }
     void snapTo (double v) noexcept { target = first = value = v; }
     void setTarget (double v) noexcept { target = v; }
+    [[nodiscard]] double getTarget() const noexcept { return target; }
     double next() noexcept
     {
         first += coeff * (target - first);
@@ -54,10 +55,15 @@ class BreezeModule final : public Module
 {
 public:
     static constexpr int maxVoices = 4;
+    static constexpr double lineSeconds = 0.065;   // 25 ms voices + 2 x 11.6 ms of wow + margin
 
     void prepare (const ProcessSpec& spec) override;
     void reset() noexcept override;
     void process (const AudioView& io, const ProcessContext& ctx) noexcept override;
+
+    /** The voices keep sounding for the length of the delay line after the input stops. */
+    [[nodiscard]] double tailSeconds() const noexcept override { return lineSeconds; }
+    [[nodiscard]] int warmUpSamples() const noexcept override { return quietLimit; }
 
     void setSettings (const BreezeSettings& s) noexcept { apply (s, false); }
     void snapSettings (const BreezeSettings& s) noexcept { apply (s, true); }

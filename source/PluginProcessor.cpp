@@ -213,7 +213,8 @@ void SunwaveAudioProcessor::applyBreezeSettings (bool snap) noexcept
 void SunwaveAudioProcessor::applyTideSettings (bool snap) noexcept
 {
     const auto& p = paramRefs;
-    auto depth = [] (std::atomic<float>* a) { return snapNear (a->load(), 0.0f, identityEps) * 0.01f; };
+    const float master = snapNear (p.tideDepth->load(), 0.0f, identityEps) * 0.01f;
+    auto depth = [master] (std::atomic<float>* a) { return master * snapNear (a->load(), 0.0f, identityEps) * 0.01f; };
     const bool on = p.tideOn->load() > 0.5f;
 
     tide::TideSettings s;
@@ -239,19 +240,20 @@ void SunwaveAudioProcessor::applyTideSettings (bool snap) noexcept
 
 void SunwaveAudioProcessor::modulateWaveDrive (const ProcessContext& ctx, int numSamples) noexcept
 {
-    if (! waveSlot->isProcessing() || (! waveDepth.isSmoothing() && exactlyEqual (waveDepth.getCurrent(), 0.0f)))
+    const bool moving = waveDepth.isSmoothing() || ! exactlyEqual (waveDepth.getCurrent(), 0.0f);
+    if (! moving && ! tideSlot->isProcessing() && paramRefs.tideOn->load() <= 0.5f)
     {
-        waveDepth.skip (numSamples);
         waveLfo.reset();
         wave->setDriveModulation (nullptr);
         return;
     }
+    // The twin runs whenever TIDE does, so its free-running (Hz) phase never drifts from TIDE's.
     // The shaper sits half-way through WAVE's (linear-phase) latency.
     const auto atShaper = ctx.transport.atOffset (-waveSlot->latencySamples() / 2);
     waveLfo.process (atShaper, 0, numSamples, waveDriveMod.data());
     for (int i = 0; i < numSamples; ++i)
         waveDriveMod[static_cast<size_t> (i)] *= waveDepth.next();
-    wave->setDriveModulation (waveDriveMod.data());
+    wave->setDriveModulation (moving ? waveDriveMod.data() : nullptr);
 }
 
 void SunwaveAudioProcessor::updateCorrelation (const juce::AudioBuffer<float>& buffer, int chans, int numSamples) noexcept

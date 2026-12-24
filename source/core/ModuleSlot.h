@@ -63,7 +63,7 @@ private:
 
     State state = State::off;
     bool enabledTarget = false;
-    int fadePos = 0;             // 0 = bypassed .. fadeLength = fully on
+    int fadePos = 0;             // 0 = bypassed .. fadeLength = fully on; negative while warming up
     int fadeLength = 1;          // 30 ms in samples
     long long tailSamplesLeft = 0;
     double sampleRate = 48000.0;

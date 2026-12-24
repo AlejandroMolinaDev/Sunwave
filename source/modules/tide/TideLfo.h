@@ -61,6 +61,7 @@ private:
     double sampleRate = 48000.0;
     double lastPpq = 0.0, lastOut = 0.0, freeCycles = 0.0, bridge = 0.0;
     int bridgeLeft = 0, bridgeLength = 240;
+    double lastBeatsPerBar = 0.0;
     bool started = false, changed = false;
 };
 

@@ -91,6 +91,7 @@ private:
 
     void updateTargets (bool snap) noexcept;
     void applyDriveModulation (int baseIndex) noexcept;
+    [[nodiscard]] double autoGainFor (Curve c) const noexcept;
     void updateChunkCoefficients() noexcept;
     void refreshNeeded() noexcept;
     void startCurveFade() noexcept;
@@ -135,7 +136,7 @@ private:
     // plus the offset, refreshed every chunk; the block-level targets leave them alone.
     const float* driveMod = nullptr;
     bool driveModActive = false;
-    double glidedDriveDb = 0.0, effectiveDriveDb = 0.0;
+    double glidedDriveDb = 0.0, effectiveDriveDb = 0.0, glidedAutoGain = 1.0;
 
     int chunkPhase = 0;                                   // position inside the current absolute chunk
     std::array<bool, numCurves> neededCurves {};

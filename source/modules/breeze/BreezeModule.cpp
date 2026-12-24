@@ -14,7 +14,6 @@ namespace
     constexpr double maxAmplitudeMs = 3.0;
     constexpr double driftHz = 0.13, driftAmount = 0.2;   // of the voice amplitude
     constexpr double flutterHz = 6.3, flutterMaxCents = 4.0;
-    constexpr double maxLineSeconds = 0.065;               // 25 ms voices + 2 x 11.6 ms of wow + margin
     constexpr std::uint64_t driftSeed = 0x4252455a;        // "BREZ"
 
     // Per voice: centre delay, start phase, rate offset at full spread.
@@ -35,7 +34,7 @@ void BreezeModule::prepare (const ProcessSpec& spec)
 {
     sampleRate = spec.sampleRate;
     for (auto& l : line)
-        l.prepare (static_cast<int> (maxLineSeconds * sampleRate));
+        l.prepare (static_cast<int> (lineSeconds * sampleRate));
     for (auto& v : voice)
     {
         v.gain.prepare (sampleRate, 0.050);
@@ -48,7 +47,7 @@ void BreezeModule::prepare (const ProcessSpec& spec)
     for (auto* s : { &amplitudeMs, &wowMs, &flutterMs })
         s->prepare (sampleRate, 0.050);
     bridgeLength = std::max (1, static_cast<int> (0.050 * sampleRate));
-    quietLimit = static_cast<int> (maxLineSeconds * sampleRate);
+    quietLimit = static_cast<int> (lineSeconds * sampleRate);
     reset();
 }
 
@@ -56,6 +55,14 @@ void BreezeModule::reset() noexcept
 {
     for (auto& l : line)
         l.reset();
+    // Settings that moved while the module was off take effect at once: no pitch swoop on entry.
+    for (auto& v : voice)
+        for (auto* s : { &v.gain, &v.pan })
+            s->snapTo (s->getTarget());
+    for (auto* s : { &rate, &spread, &mix, &wowRate, &swayBlend })
+        s->snapTo (s->getTarget());
+    for (auto* g : { &amplitudeMs, &wowMs, &flutterMs })
+        g->snapTo (g->getTarget());
     needsAnchor = true;
     wasPlaying = false;
     bridgeLeft = 0;
@@ -114,7 +121,7 @@ void BreezeModule::process (const AudioView& io, const ProcessContext& ctx) noex
     bool startBridge = false;
     if (needsAnchor || playStarted)
     {
-        anchor (t.ppqAt (0) * 60.0 / t.bpm);
+        anchor (t.currentLinePpq() * 60.0 / t.bpm);
         startBridge = ! needsAnchor && quietSamples < quietLimit;
         bridgeLeft = 0;
         needsAnchor = false;

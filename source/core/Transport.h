@@ -66,6 +66,10 @@ struct TransportState
      *  before the last jump or loop wrap (negative offsets) stay on the line they were played on. */
     [[nodiscard]] double ppqAt (int index) const noexcept;
 
+    /** Position of this (sub-)block's first sample on the line that plays now, even if that sample
+     *  was played before a jump: what a free-running LFO is anchored to when playback starts. */
+    [[nodiscard]] double currentLinePpq() const noexcept { return ppqStart + static_cast<double> (sampleOffset) * ppqPerSample; }
+
     /**
      * State for a sub-block starting `offset` samples later (used when the processor
      * splits oversized host blocks). ppqAt() stays bit-identical to the unsplit block.

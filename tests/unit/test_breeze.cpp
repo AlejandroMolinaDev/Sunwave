@@ -132,7 +132,7 @@ TEST_CASE ("BREEZE widens, keeps the level and does not detune the average pitch
     CHECK (lr / std::sqrt (ll * rr) < 0.9);
 }
 
-TEST_CASE ("BREEZE: deterministic, any block partition is bit-identical, loops do not disturb it", "[breeze][blocks]")
+TEST_CASE ("BREEZE: deterministic, any block partition is bit-identical", "[breeze][blocks]")
 {
     auto run = [] (std::function<int()> sizes)
     {
@@ -192,4 +192,60 @@ TEST_CASE ("BREEZE: no clicks on changes or when playback starts, no allocations
         const double w = twoPi * 220.0 / rate;
         CHECK (maxSecondDifference (y.getReadPointer (0), static_cast<int> (0.03 * rate), 9 * part) < 6.0 * w * w * 0.25 + 2.0e-5);
     }
+}
+
+TEST_CASE ("Switching BREEZE on while a note sounds neither clicks nor drops out", "[breeze]")
+{
+    struct Case { float mix, wow; };
+    for (const auto& c : { Case { 50.0f, 0.0f }, Case { 100.0f, 25.0f }, Case { 0.0f, 25.0f } })
+    {
+        CAPTURE (c.mix, c.wow);
+        TestHost host (1, 1, sr, 256);
+        breezeOn (host, c.mix);
+        host.setParam (id::breezeOn, 0.0f);
+        host.setParam (id::breezeWow, 0.0f);
+        host.setParam (id::breezeWowRate, 0.2f);
+        host.prepare (sr, 256);
+        auto y = sine (1, 72000, 220.0, 0.5, sr);
+        host.processRange (y, 0, 24000);
+        host.setParam (id::breezeWow, c.wow);   // moved while off: no swoop when it comes in
+        host.setParam (id::breezeOn, 1.0f);
+        host.processRange (y, 24000, 48000);
+        const float* x = y.getReadPointer (0);
+        float step = 0.0f;
+        for (int i = 20000; i < 72000; ++i)
+            step = std::max (step, std::abs (x[i] - x[i - 1]));
+        CHECK (step < 0.035f);   // clean sine: 0.0144, up to x2 when the voices align
+        for (int i = 24000; i < 32000; i += 218)
+            CHECK (rms (x + i, 218) > 0.12);
+    }
+}
+
+TEST_CASE ("BREEZE plays the same from the same point however long the host was stopped; loops do not disturb it", "[breeze][sync]")
+{
+    auto play = [] (int stoppedSamples, bool loop)
+    {
+        TestHost host (1, 1, sr, 512);
+        breezeOn (host, 100.0f);
+        host.playHead.playing = false;
+        host.prepare (sr, 512);
+        juce::AudioBuffer<float> silence (1, stoppedSamples);
+        silence.clear();
+        host.process (silence);
+        host.playHead.playing = true;
+        host.playHead.ppq = 16.0;
+        if (loop)
+        {
+            host.playHead.looping = true;
+            host.playHead.loopStart = 16.0;
+            host.playHead.loopEnd = 16.7;
+        }
+        auto y = sine (1, 48000, 330.0, 0.5, sr);
+        host.process (y);
+        return y;
+    };
+    const auto ref = play (512, false);
+    CHECK (bitIdentical (ref, play (48128, false)));
+    CHECK (bitIdentical (ref, play (96256, false)));
+    CHECK (bitIdentical (ref, play (512, true)));
 }

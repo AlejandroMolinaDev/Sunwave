@@ -88,10 +88,17 @@ void TideLfo::process (const TransportState& t, int first, int n, float* out) no
     const double cyclesPerSample = settings.sync ? pps / cycleBeats : settings.rateHz / sampleRate;
     const double ramp = dembowAttackSeconds * sampleRate * cyclesPerSample;
 
-    // Swing grid: Dembow swings its own 8 steps; slower cycles swing eighths; faster ones
-    // (and free mode) swing whole cycles in pairs.
+    // Swing grid: Dembow swings its own 8 steps; slower cycles swing eighths (counted from each
+    // bar line for bar-long cycles); faster ones, and free mode, swing whole cycles in pairs.
+    const bool swingInBar = settings.sync && d.bars > 0.0 && settings.shape != Shape::dembow;
+    const double stepsPerBar = 2.0 * beatsPerBar;
     const double stepsPerCycle = settings.shape == Shape::dembow ? 8.0
                                : settings.sync ? cycleBeats / std::min (cycleBeats, 0.5) : 1.0;
+
+    // Another time signature renumbers the bars: long cycles may land on another phase.
+    if (d.bars > 0.0 && settings.sync && ! exactlyEqual (beatsPerBar, lastBeatsPerBar))
+        changed = true;
+    lastBeatsPerBar = beatsPerBar;
 
     // Long cycles count bars, so they stay on the downbeat in any time signature.
     const double barIndex = std::floor (t.barStartPpq / beatsPerBar + 1.0e-6);
@@ -111,7 +118,20 @@ void TideLfo::process (const TransportState& t, int first, int n, float* out) no
                       : d.bars > 0.0    ? (barIndex + (ppq - t.barStartPpq) / beatsPerBar) / d.bars
                                         : ppq / d.beats;
         if (settings.swing > 0.0)
-            cycles = applySwing (cycles * stepsPerCycle, settings.swing) / stepsPerCycle;
+        {
+            if (swingInBar)
+            {
+                const double bars = cycles * d.bars, bar = std::floor (bars);
+                const double step = (bars - bar) * stepsPerBar;
+                // The unpaired last eighth of an odd bar (5/8, 7/8) stays straight.
+                const bool paired = 2.0 * std::floor (0.5 * step) + 2.0 <= stepsPerBar + 1.0e-9;
+                cycles = (bar + (paired ? applySwing (step, settings.swing) : step) / stepsPerBar) / d.bars;
+            }
+            else
+            {
+                cycles = applySwing (cycles * stepsPerCycle, settings.swing) / stepsPerCycle;
+            }
+        }
 
         const double value = shapeValue (settings.shape, cycles, ramp);
         if (started && (changed || error > 4.0 * pps))

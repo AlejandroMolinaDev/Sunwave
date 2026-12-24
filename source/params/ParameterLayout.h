@@ -56,6 +56,7 @@ struct ParamRefs
     std::atomic<float>* breezeWowRate = nullptr;
     std::atomic<float>* breezeFlutter = nullptr;
     std::atomic<float>* tideOn = nullptr;
+    std::atomic<float>* tideDepth = nullptr;
     std::atomic<float>* tideShape = nullptr;
     std::atomic<float>* tideSync = nullptr;
     std::atomic<float>* tideRate = nullptr;

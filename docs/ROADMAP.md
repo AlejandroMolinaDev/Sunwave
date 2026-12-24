@@ -3,7 +3,7 @@
 | Fase | Entregable | Estado |
 |---|---|---|
 | 1 | Fundaciones: CMake + JUCE + CLAP, MIDI, layouts, CI, docs, Theme.h, UI mínima (Input/Output/Mix, BPM/PPQ, última nota) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
-| 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** Pendiente: confirmar en el CI de macOS el arreglo del null de TONE (D-027, commit 9f5d516) y verificación del dueño en FL Studio |
+| 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** CI verde en los 3 sistemas (863162c). Pendiente: verificación del dueño en FL Studio |
 | 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
 | 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | Pendiente |
 | 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | Pendiente |
@@ -76,6 +76,8 @@
 - **Transporte:** posición exacta para el audio retrasado alrededor de loops y saltos (D-028).
 - **Tests:** sincronía a la muestra, 3-3-2 con y sin swing, loops y saltos, doble render
   idéntico, zumbido < −80 dB, cents de Wow, nulls, clicks, cero alocaciones, mono y 192 kHz.
+- **Revisión de cierre:** 0 bloqueantes, 4 importantes y 7 menores, todos corregidos, cada uno
+  con un test que falla sin el arreglo (salvo la cola de BREEZE y el primer bloque de WAVE).
 - **CPU:** BREEZE 1.6 %, TIDE 0.4 %, todo encendido 5.4 % de un núcleo.
 
 ## Notas para fases siguientes

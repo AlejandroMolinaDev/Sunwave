@@ -36,7 +36,7 @@ void ModuleSlot::prepare (const ProcessSpec& spec, float* sharedScratch)
     // The bypass path must have the same latency as the module (constant latency, D-004).
     latency = std::max (0, module->latencySamples());
     // Tail modules are additive (out = in + wet); with latency the fade maths would not hold.
-    assert (! (module->hasTail() && latency > 0));
+    assert (! (module->hasTail() && (latency > 0 || module->warmUpSamples() > 0)));
     dryDelay.prepare (numChannels, latency);
     dryDelay.setDelay (latency);
     reset();
@@ -60,7 +60,7 @@ void ModuleSlot::process (const AudioView& io, const ProcessContext& ctx) noexce
         if (state == State::off)
         {
             module->reset();
-            fadePos = 0;
+            fadePos = -std::max (0, module->warmUpSamples());   // unheard until 0
             state = State::fadingIn;
         }
         else if (state == State::fadingOut || state == State::tail)
@@ -171,7 +171,8 @@ void ModuleSlot::crossfade (const AudioView& io, const ProcessContext& ctx) noex
         }
     }
 
-    fadePos = std::clamp (startPos + direction * n, 0, length);   // position of sample n - 1
+    // Position of sample n - 1 (a module switched off while still warming up goes straight to 0).
+    fadePos = state == State::fadingIn ? std::min (startPos + n, length) : std::max (startPos + direction * n, 0);
 
     if (state == State::fadingIn && fadePos == length)
     {
