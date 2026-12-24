@@ -46,7 +46,7 @@ public:
         auto area = getLocalBounds();
         if (showDot)
         {
-            const auto dot = area.removeFromRight (layout::grid * 3)
+            const auto dot = area.removeFromRight (layout::grid * 2)
                                  .withSizeKeepingCentre (layout::grid, layout::grid).toFloat();
             // On the active (accent) tab the dot inverts so it stays visible.
             g.setColour (powered ? (active ? theme.background : theme.accent) : (active ? theme.text : theme.secondary));
@@ -57,7 +57,7 @@ public:
         }
         g.setColour (active ? theme.background : theme.text);
         g.setFont (laf.getFonts().mediumBold);
-        g.drawText (getButtonText(), area.withTrimmedLeft (showDot ? layout::grid * 3 : 0),
+        g.drawText (getButtonText(), area.withTrimmedLeft (showDot ? layout::grid : 0),
                     juce::Justification::centred, false);
     }
 

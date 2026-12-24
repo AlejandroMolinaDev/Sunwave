@@ -427,7 +427,28 @@ namespace
         cases.push_back (waveCase ("WAVE Fold 4x", 2, 4, false));
         cases.push_back (waveCase ("WAVE Glass 4x", 3, 4, false));
         cases.push_back (waveCase ("WAVE Warm 2x", 0, 2, false));
-        cases.push_back (waveCase ("all on (WAVE 4x+morph, TONE, WIDTH)", 0, 4, true));
+        auto moving = [] (TestHost& h, bool breeze, bool tide)
+        {
+            if (breeze)
+            {
+                h.setParam (id::breezeOn, 1.0f);
+                h.setParam (id::breezeVoices, 2.0f);
+                h.setParam (id::breezeWow, 10.0f);
+            }
+            if (tide)
+            {
+                h.setParam (id::tideOn, 1.0f);
+                h.setParam (id::tideFilter, 50.0f);
+                h.setParam (id::tideFilterSlope, 1.0f);
+                h.setParam (id::tidePan, 30.0f);
+                h.setParam (id::tideWave, 50.0f);
+            }
+        };
+        cases.push_back ({ .name = "BREEZE 4 voices + Sway", .setup = [moving] (TestHost& h) { moving (h, true, false); } });
+        cases.push_back ({ .name = "TIDE filter 24 dB + volume + pan", .setup = [moving] (TestHost& h) { moving (h, false, true); } });
+        auto all = waveCase ("all on (WAVE 4x, BREEZE, TIDE, TONE, WIDTH)", 0, 4, true);
+        all.setup = [moving, wave = all.setup] (TestHost& h) { wave (h); moving (h, true, true); };
+        cases.push_back (all);
 #endif
         std::printf ("%-36s %14s\n", "scenario (48 kHz, stereo out)", "% RT (1 core)");
         for (const auto& bc : cases)

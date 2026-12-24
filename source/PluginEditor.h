@@ -2,9 +2,11 @@
 
 #include "PluginProcessor.h"
 #include "ui/SunwaveLookAndFeel.h"
+#include "ui/components/BreezePanel.h"
 #include "ui/components/HostInfoPanel.h"
 #include "ui/components/LevelMeter.h"
 #include "ui/components/TabButton.h"
+#include "ui/components/TidePanel.h"
 #include "ui/components/ToneWidthPanel.h"
 #include "ui/components/ValueSlider.h"
 #include "ui/components/WavePanel.h"
@@ -19,8 +21,8 @@ namespace sunwave
 {
 
 /**
- * Provisional phase 2 editor: INPUT / MIX / OUTPUT and meters on the left; tabs on
- * the right (HOST readouts, WAVE, TONE + WIDTH + limiter). Everything is laid out at the base size
+ * Provisional editor (final design in phase 7): INPUT / MIX / OUTPUT and meters on the left; tabs
+ * on the right (HOST readouts, WAVE, BREEZE, TIDE, TONE + WIDTH + limiter). Everything is laid out at the base size
  * (864 x 480) inside `content`, which is scaled with an affine transform so
  * the whole UI stays vector-sharp from 75 % to 200 %.
  */
@@ -33,7 +35,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    enum Tab { hostTab = 0, waveTab, toneWidthTab, numTabs };
+    enum Tab { hostTab = 0, waveTab, breezeTab, tideTab, toneWidthTab, numTabs };
 
     /** Shows one right-column page (also used by the tests). */
     void showTab (int index);
@@ -84,10 +86,14 @@ private:
     ui::HostInfoPanel hostInfo;
     HostInfoCache hostInfoCache;
 
-    ui::TabButton hostButton, waveButton, toneWidthButton;
+    ui::TabButton hostButton, waveButton, breezeButton, tideButton, toneWidthButton;
     ui::WavePanel wavePanel;
+    ui::BreezePanel breezePanel;
+    ui::TidePanel tidePanel;
     ui::ToneWidthPanel toneWidthPanel;
     std::atomic<float>* waveOnParam = nullptr;
+    std::atomic<float>* breezeOnParam = nullptr;
+    std::atomic<float>* tideOnParam = nullptr;
     std::atomic<float>* toneOnParam = nullptr;
     std::atomic<float>* widthOnParam = nullptr;
     int currentTab = waveTab;

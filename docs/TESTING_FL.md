@@ -118,3 +118,33 @@ Descarga los artefactos del último run verde (igual que en la Fase 1) y tambié
 - [ ] Ajusta curva, DRIVE, TONE, WIDTH y 2x/4x; guarda el `.flp`, ciérralo y reábrelo: todo
       se conserva, incluido el factor 2x/4x.
 - [ ] Un `.flp` guardado con la Fase 1 abre bien (los módulos nuevos aparecen apagados).
+
+---
+
+## Fase 3: BREEZE y TIDE
+
+Los ejemplos ya renderizados están en `Sunwave-renders`, carpeta `phase3/`.
+
+### 1. TIDE (pestaña TIDE)
+- [ ] Pon un pad largo, enciende **TIDE**, elige **Dembow** y sube **VOLUME** a +90 %. Con un
+      bombo y una caja de dembow al lado, los golpes caen justo encima (3-3-2).
+- [ ] La luz pulsa al ritmo.
+- [ ] Haz un **loop** de 1 compás y de 3 tiempos, y salta a otro punto de la canción mientras
+      suena: siempre vuelve a caer a tiempo, sin clicks.
+- [ ] **Exporta** a WAV: cae igual que en vivo. Dos exports seguidos con **Random** son
+      idénticos.
+- [ ] **SWING** al 25 %: el segundo golpe del patrón se retrasa.
+- [ ] **FILTER** a +60 % con Swell y Rate en 1 compás: el filtro abre como una ola. Prueba los
+      tres tipos y 12/24 dB.
+- [ ] **PAN** a 50 %: se mueve de lado a lado sin cambiar de volumen.
+- [ ] Enciende también WAVE y sube **WAVE** en TIDE: la saturación muerde en el golpe.
+- [ ] Apaga **SYNC**: aparece la perilla en Hz y deja de seguir el tempo.
+
+### 2. BREEZE (pestaña BREEZE)
+- [ ] En un pad, **SPREAD** al 100 % con 4 voces suena muy ancho y sin zumbido.
+- [ ] Mueve todas las perillas mientras suena: sin clicks.
+- [ ] **MIX** al 0 % y **WOW** a 12 ct: vibrato de cinta en todo el sonido.
+- [ ] Con BREEZE y TIDE apagados, el sonido es idéntico al bypass.
+
+### 3. Persistencia
+- [ ] Un `.flp` guardado con la Fase 2 abre igual, con BREEZE y TIDE apagados.

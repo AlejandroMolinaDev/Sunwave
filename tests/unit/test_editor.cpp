@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 using namespace sunwave;
@@ -79,4 +80,35 @@ TEST_CASE ("WAVE visor updates only on new frames or parameter changes", "[ui]")
 
     host.proc->editorBeingDeleted (editor.get());
     editor.reset();
+}
+
+TEST_CASE ("BREEZE and TIDE tabs paint with the modules running (optional screenshots)", "[ui]")
+{
+    test::TestHost host;
+    host.setParam (params::id::breezeOn, 1.0f);
+    host.setParam (params::id::tideOn, 1.0f);
+    juce::AudioBuffer<float> b (2, 4096);
+    b.clear();
+    host.process (b);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (host.proc->createEditorAndMakeActive());
+    auto& sunwaveEditor = dynamic_cast<SunwaveEditor&> (*editor);
+    const char* dir = std::getenv ("SUNWAVE_SCREENSHOTS");   // developer aid: writes PNGs there
+    for (const float sync : { 1.0f, 0.0f })
+    {
+        host.setParam (params::id::tideSync, sync);
+        for (int tab = 0; tab < SunwaveEditor::numTabs; ++tab)
+        {
+            sunwaveEditor.showTab (tab);
+            const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
+            REQUIRE (image.isValid());
+            if (dir != nullptr && (sync > 0.5f || tab == SunwaveEditor::tideTab))
+            {
+                juce::File f (juce::String (dir) + "/tab" + juce::String (tab) + (sync > 0.5f ? "" : "_free") + ".png");
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat().writeImageToStream (image, out);
+            }
+        }
+    }
+    host.proc->editorBeingDeleted (editor.get());
 }

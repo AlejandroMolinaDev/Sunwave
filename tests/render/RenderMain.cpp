@@ -222,6 +222,38 @@ int main (int argc, char* argv[])
         }
     }
 
+    // ---- Phase 3: BREEZE and TIDE (94 BPM, like the play head) ----
+    struct Example
+    {
+        const char* source;
+        const char* file;
+        std::vector<std::pair<const char*, float>> params;
+    };
+    const std::vector<Example> examples {
+        { "pad", "breeze_ensemble_pad", { { params::id::breezeOn, 1 }, { params::id::breezeVoices, 4 - 2 }, { params::id::breezeSpread, 100 } } },
+        { "keys", "breeze_sway_keys", { { params::id::breezeOn, 1 }, { params::id::breezeMix, 0 }, { params::id::breezeWow, 12 }, { params::id::breezeFlutter, 40 } } },
+        { "pad", "tide_dembow_volume_pad", { { params::id::tideOn, 1 }, { params::id::tideShape, 3 }, { params::id::tideVolume, 90 } } },
+        { "pad", "tide_dembow_swing_volume_pad", { { params::id::tideOn, 1 }, { params::id::tideShape, 3 }, { params::id::tideVolume, 90 }, { params::id::tideSwing, 25 } } },
+        { "chords", "tide_swell_filter_chords", { { params::id::tideOn, 1 }, { params::id::tideShape, 2 }, { params::id::tideRate, 8 }, { params::id::tideVolume, 0 },
+                                                  { params::id::tideFilter, 60 }, { params::id::tideCutoff, 900 }, { params::id::tideResonance, 35 }, { params::id::tideFilterSlope, 1 } } },
+        { "pluck", "tide_random_pan_pluck", { { params::id::tideOn, 1 }, { params::id::tideShape, 4 }, { params::id::tideRate, 2 }, { params::id::tideVolume, 0 }, { params::id::tidePan, 80 } } },
+        { "lead", "tide_wave_drive_lead", { { params::id::waveOn, 1 }, { params::id::waveCurve, 2 }, { params::id::waveDrive, 10 }, { params::id::tideOn, 1 },
+                                            { params::id::tideRate, 5 }, { params::id::tideVolume, 0 }, { params::id::tideWave, 100 } } },
+    };
+    for (const auto& e : examples)
+        for (const auto& [name, input] : inputs)
+            if (name == e.source)
+            {
+                const auto out = render (input, sampleRate, [&e] (SunwaveAudioProcessor& p)
+                {
+                    for (const auto& [pid, v] : e.params)
+                        setParam (p, pid, v);
+                });
+                const auto file = "phase3/" + juce::String (e.file) + ".wav";
+                failures += writeWav (outDir.getChildFile (file), out, sampleRate) ? 0 : 1;
+                std::cout << file << ": peak " << juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())) << " dBFS\n";
+            }
+
     std::cout << (failures == 0 ? "renders OK" : "renders FAILED") << " -> " << outDir.getFullPathName() << "\n";
     return failures == 0 ? 0 : 1;
 }

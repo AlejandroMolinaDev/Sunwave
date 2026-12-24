@@ -4,7 +4,7 @@
 |---|---|---|
 | 1 | Fundaciones: CMake + JUCE + CLAP, MIDI, layouts, CI, docs, Theme.h, UI mínima (Input/Output/Mix, BPM/PPQ, última nota) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
 | 2 | WAVE (4 curvas, Morph, sobremuestreo, auto-gain, visor) + TONE (SUNLIGHT/Air) + WIDTH (M/S) + limitador de salida | **Implementada.** Pendiente: confirmar en el CI de macOS el arreglo del null de TONE (D-027, commit 9f5d516) y verificación del dueño en FL Studio |
-| 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | En curso |
+| 3 | BREEZE (ensemble + Sway) + TIDE (LFO por PPQ, Swell/Dembow/Swing, 4 destinos) | **Implementada.** Pendiente: verificación del dueño en FL Studio |
 | 4 | ECHO (Clean/Tape/Dub) + SHORE (Open Air/Cabana/Cove/Plate), ducking, envío, colas | Pendiente |
 | 5 | ISLAND (4 modelos, Follow/Key/MIDI, Strike/Sympathetic) | Pendiente |
 | 6 | SEA + SOURCE + macros SUMMER/SUNSET + 8 escenas | Pendiente |
@@ -69,10 +69,19 @@
   - Durante la corrección aparecieron además el DC de Glass al final de las notas (D-024) y
     el null de TONE en Apple Silicon (D-027), también corregidos.
 
+## Fase 3: qué hay
+- **TIDE:** LFO por PPQ (Sine, Triangle, Swell, Dembow 3-3-2, Random), de 1/16 a 4 compases o
+  libre en Hz, Swing y 4 destinos bipolares (Filter, Volume, Pan y el drive de WAVE).
+- **BREEZE:** ensemble de 2 a 4 voces y Sway (Wow y Flutter).
+- **Transporte:** posición exacta para el audio retrasado alrededor de loops y saltos (D-028).
+- **Tests:** sincronía a la muestra, 3-3-2 con y sin swing, loops y saltos, doble render
+  idéntico, zumbido < −80 dB, cents de Wow, nulls, clicks, cero alocaciones, mono y 192 kHz.
+- **CPU:** BREEZE 1.6 %, TIDE 0.4 %, todo encendido 5.4 % de un núcleo.
+
 ## Notas para fases siguientes
-- F3 en adelante: los módulos sincronizados reciben ya el PPQ desplazado por la latencia
-  anterior (D-026). Pendiente para TIDE/ECHO/ISLAND: la posición durante las 60 muestras
-  posteriores a un salto o loop y el desplazamiento del MIDI (D-026, limitación conocida).
+- F4: ECHO recibe ya el PPQ desplazado por la latencia y correcto tras loops (D-026, D-028).
+- F5: el MIDI todavía no se desplaza por la latencia de WAVE (60 muestras); ISLAND lo necesita.
+- F9: abaratar BREEZE (senos y deriva por muestra).
 - F9: evaluar ADAA2 o 8× para Warm y Fold a drive alto (D-024), un limitador con true peak
   (D-025) y optimizar el `logcosh` de Warm.
 - F6: escenas aplicadas de forma asíncrona (D-003).

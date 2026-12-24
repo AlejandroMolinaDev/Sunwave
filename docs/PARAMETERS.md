@@ -43,13 +43,39 @@ Los módulos nuevos arrancan apagados (D-023). Todos los valores continuos se su
 **En el estado, no son parámetros:** `oversampling` (2 o 4, por defecto 4). La latencia es
 la misma con los dos factores (D-004).
 
+## Fase 3: BREEZE y TIDE (versión 3)
+
+| ID | Nombre | Rango | Unidad | Por defecto | Notas |
+|---|---|---|---|---|---|
+| `breeze_on` | Breeze On | on/off | — | off | |
+| `breeze_voices` | Breeze Voices | 2, 3, 4 | — | 3 | **No reordenar nunca** |
+| `breeze_rate` | Breeze Rate | 0.05 … 3 (centro 0.5) | Hz | 0.5 | |
+| `breeze_depth` | Breeze Depth | 0 … 100 | % | 35 | Desviación de afinación de las voces |
+| `breeze_spread` | Breeze Spread | 0 … 100 | % | 50 | Anchura estéreo, detune (8 a 30 cents) y diferencia de velocidad |
+| `breeze_mix` | Breeze Mix | 0 … 100 | % | 50 | Potencia constante; 0 % sin Sway = null exacto |
+| `breeze_wow` | Breeze Wow | 0 … 25 | cents | 0 | Sway: mueve toda la señal, no depende de Mix |
+| `breeze_wow_rate` | Breeze Wow Rate | 0.2 … 3 (centro 0.8) | Hz | 0.6 | |
+| `breeze_flutter` | Breeze Flutter | 0 … 100 | % | 0 | 6.3 Hz, hasta 4 cents |
+| `tide_on` | Tide On | on/off | — | off | |
+| `tide_shape` | Tide Shape | Sine, Triangle, Swell, Dembow, Random | — | Sine | **No reordenar nunca** |
+| `tide_sync` | Tide Sync | on/off | — | on | off = `tide_rate_hz` |
+| `tide_rate` | Tide Rate | 1/16, 1/8T, 1/8, 1/4T, 1/8D, 1/4, 1/4D, 1/2, 1, 2 y 4 compases | — | 1/2 | Duración del ciclo; con 1/2, Dembow va en semicorcheas. **No reordenar nunca** |
+| `tide_rate_hz` | Tide Rate Hz | 0.05 … 20 (centro 1) | Hz | 1 | |
+| `tide_swing` | Tide Swing | 0 … 50 | % | 0 | Retraso de los pasos débiles (33 % = tresillo) |
+| `tide_volume_depth` | Tide Volume | −100 … +100 | % | +40 | Solo atenúa; negativo = baja en el golpe |
+| `tide_pan_depth` | Tide Pan | −100 … +100 | % | 0 | Potencia constante |
+| `tide_wave_depth` | Tide Wave | −100 … +100 | % | 0 | ±12 dB sobre Wave Drive (necesita WAVE encendido) |
+| `tide_filter_depth` | Tide Filter | −100 … +100 | % | 0 | ±4 octavas; a 0 % el filtro sale del camino |
+| `tide_filter_type` | Tide Filter Type | Low Pass, Band Pass, High Pass | — | Low Pass | **No reordenar nunca** |
+| `tide_filter_slope` | Tide Filter Slope | 12 dB, 24 dB | — | 12 dB | **No reordenar nunca** |
+| `tide_cutoff` | Tide Cutoff | 40 … 18000 (centro 850) | Hz | 2000 | |
+| `tide_resonance` | Tide Resonance | 0 … 100 | % | 20 | |
+
 ## Por fase (esqueleto, los IDs se fijan al implementar cada fase)
 
 | Grupo | Parámetros previstos | Fase |
 |---|---|---|
 | TONE | de-esser (con el perfil Vocal) | 6 |
-| BREEZE | encendido, rate, depth, voices, detune spread, mix, wow depth, wow rate, flutter | 3 |
-| TIDE | encendido, sync, rate, shape, swing, filter type/slope/cutoff/reso, profundidades filter/volume/pan/wave, depth global | 3 |
 | ECHO | encendido, sync, time, mode, feedback, ping-pong, tone, duck, send to SHORE, mix | 4 |
 | SHORE | encendido, space, decay, size, pre-delay (ms/sync), damping, duck, mix | 4 |
 | ISLAND | encendido, model, tuning, key, scale, hold, excite, sensitivity, decay, brightness, octave, spread, mix | 5 |

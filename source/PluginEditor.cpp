@@ -13,7 +13,7 @@ namespace
     constexpr int timerHz = 30;
 
     const char* const idleFooter =
-        "Sunwave \xc2\xb7 Fase 2 (WAVE, TONE, WIDTH). Pasa el mouse sobre un control para ver qu\xc3\xa9 hace.";
+        "Sunwave \xc2\xb7 Fase 3 (WAVE, BREEZE, TIDE, TONE, WIDTH). Pasa el mouse sobre un control para ver qu\xc3\xa9 hace.";
 
     juce::String fromUtf8 (const char* s) { return juce::String (juce::CharPointer_UTF8 (s)); }
 
@@ -59,11 +59,19 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
                   ui::utf8 ("HOST: tempo, posici\xc3\xb3n, MIDI y audio que llegan del DAW. \xc3\x81" "brelo cuando algo no vaya a tempo con tu dembow o para comprobar la latencia.")),
       waveButton ("WAVE", true,
                   ui::utf8 ("WAVE: saturador con visor. \xc3\x81" "brelo para dar cuerpo y brillo a plucks, leads y bajos tropicales o urbanos. El punto indica si est\xc3\xa1 encendido.")),
+      breezeButton ("BREEZE", true,
+                    ui::utf8 ("BREEZE: ensemble y cinta. \xc3\x81" "brelo para dar anchura y movimiento a pads, keys y plucks tropicales. El punto indica si est\xc3\xa1 encendido.")),
+      tideButton ("TIDE", true,
+                  ui::utf8 ("TIDE: movimiento al tempo del filtro, el volumen, el pan y el drive. \xc3\x81" "brelo para que tu synth respire con el dembow. El punto indica si est\xc3\xa1 encendido.")),
       toneWidthButton (ui::utf8 ("TONE \xc2\xb7 WIDTH"), true,
                        ui::utf8 ("TONE \xc2\xb7 WIDTH: color, brillo, anchura est\xc3\xa9reo y limitador. \xc3\x81" "brelo para los retoques finales del sonido. El punto indica si alguno est\xc3\xa1 encendido.")),
       wavePanel (p),
+      breezePanel (p),
+      tidePanel (p),
       toneWidthPanel (p),
       waveOnParam (p.getState().getRawParameterValue (params::id::waveOn)),
+      breezeOnParam (p.getState().getRawParameterValue (params::id::breezeOn)),
+      tideOnParam (p.getState().getRawParameterValue (params::id::tideOn)),
       toneOnParam (p.getState().getRawParameterValue (params::id::toneOn)),
       widthOnParam (p.getState().getRawParameterValue (params::id::widthOn))
 {
@@ -80,13 +88,15 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
 
     for (auto* c : std::initializer_list<juce::Component*> { &inputSlider, &mixSlider, &outputSlider,
                                                              &inputMeter, &outputMeter, &hostButton,
-                                                             &waveButton, &toneWidthButton })
+                                                             &waveButton, &breezeButton, &tideButton, &toneWidthButton })
         content.addAndMakeVisible (c);
-    for (auto* c : std::initializer_list<juce::Component*> { &hostInfo, &wavePanel, &toneWidthPanel })
+    for (auto* c : std::initializer_list<juce::Component*> { &hostInfo, &wavePanel, &breezePanel, &tidePanel, &toneWidthPanel })
         content.addChildComponent (c);
 
     hostButton.onClick = [this] { showTab (hostTab); };
     waveButton.onClick = [this] { showTab (waveTab); };
+    breezeButton.onClick = [this] { showTab (breezeTab); };
+    tideButton.onClick = [this] { showTab (tideTab); };
     toneWidthButton.onClick = [this] { showTab (toneWidthTab); };
     addAndMakeVisible (content);
 
@@ -139,7 +149,7 @@ void SunwaveEditor::Content::resized()
     owner.footerArea = r.removeFromBottom (grid * 4);
     r.reduce (grid * 2, grid);
 
-    auto left = r.removeFromLeft (r.getWidth() / 2 - grid);
+    auto left = r.removeFromLeft (grid * 46);   // meters + three sliders; the tabs take the rest
     r.removeFromLeft (grid * 2);
     auto right = r;
 
@@ -156,15 +166,21 @@ void SunwaveEditor::Content::resized()
     owner.outputMeter.setBounds (left.removeFromLeft (meterW));
 
     auto tabs = right.removeFromTop (grid * 4);
-    owner.hostButton.setBounds (tabs.removeFromLeft (grid * 12));
+    owner.hostButton.setBounds (tabs.removeFromLeft (grid * 7));
     tabs.removeFromLeft (grid);
-    owner.waveButton.setBounds (tabs.removeFromLeft (grid * 15));
+    owner.waveButton.setBounds (tabs.removeFromLeft (grid * 10));
+    tabs.removeFromLeft (grid);
+    owner.breezeButton.setBounds (tabs.removeFromLeft (grid * 11));
+    tabs.removeFromLeft (grid);
+    owner.tideButton.setBounds (tabs.removeFromLeft (grid * 9));
     tabs.removeFromLeft (grid);
     owner.toneWidthButton.setBounds (tabs);
     right.removeFromTop (grid);
 
     owner.hostInfo.setBounds (right);
     owner.wavePanel.setBounds (right);
+    owner.breezePanel.setBounds (right);
+    owner.tidePanel.setBounds (right);
     owner.toneWidthPanel.setBounds (right);
 }
 
@@ -224,9 +240,13 @@ void SunwaveEditor::showTab (int index)
     currentTab = juce::jlimit (0, numTabs - 1, index);
     hostInfo.setVisible (currentTab == hostTab);
     wavePanel.setVisible (currentTab == waveTab);
+    breezePanel.setVisible (currentTab == breezeTab);
+    tidePanel.setVisible (currentTab == tideTab);
     toneWidthPanel.setVisible (currentTab == toneWidthTab);
     hostButton.setToggleState (currentTab == hostTab, juce::dontSendNotification);
     waveButton.setToggleState (currentTab == waveTab, juce::dontSendNotification);
+    breezeButton.setToggleState (currentTab == breezeTab, juce::dontSendNotification);
+    tideButton.setToggleState (currentTab == tideTab, juce::dontSendNotification);
     toneWidthButton.setToggleState (currentTab == toneWidthTab, juce::dontSendNotification);
     refreshVisibleTab();
 }
@@ -237,7 +257,9 @@ void SunwaveEditor::refreshVisibleTab()
         updateHostInfo();
     else if (currentTab == waveTab)
         wavePanel.refresh();
-    else
+    else if (currentTab == tideTab)
+        tidePanel.refresh();
+    else if (currentTab == toneWidthTab)
         toneWidthPanel.refresh();
 }
 
@@ -245,6 +267,8 @@ void SunwaveEditor::updatePowerDots()
 {
     const auto on = [] (const std::atomic<float>* a) { return a->load (std::memory_order_relaxed) > 0.5f; };
     waveButton.setPowered (on (waveOnParam));
+    breezeButton.setPowered (on (breezeOnParam));
+    tideButton.setPowered (on (tideOnParam));
     toneWidthButton.setPowered (on (toneOnParam) || on (widthOnParam));
 }
 

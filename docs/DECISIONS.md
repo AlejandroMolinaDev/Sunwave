@@ -320,10 +320,8 @@ escenas (F6).
     salto o el loop.
   - La línea de compás se busca en la cuadrícula actual, hacia atrás o hacia adelante, lo
     que también funciona tras un cambio de compás.
-  - **Limitación conocida, para la F3:** durante las primeras 60 muestras tras un salto o
-    un loop, la posición se extrapola desde antes del salto, y el MIDI no se desplaza. Ningún
-    módulo de la F2 lee el transporte. TIDE, ECHO e ISLAND (F3–F5) deben resolverlo, por
-    ejemplo guardando el transporte del bloque anterior en `SignalChain`.
+  - La posición alrededor de un salto o loop se resolvió en la F3 (D-028). El MIDI sigue sin
+    desplazarse: queda para ISLAND (F5).
 - Decisiones por muestra o en límites absolutos también en: rampas de Symmetry, cambios de
   curva, TONE al volver al bypass (solo en el límite del intervalo; si una ganancia empieza a
   moverse a mitad de intervalo, arranca ahí con coeficientes planos), WIDTH identidad y
@@ -363,3 +361,47 @@ pero rompe la promesa de null (D-001) y gasta CPU. Se reprodujo en x86 compiland
 
 **Test:** "Identity values stay bit-exact with float residues" inyecta los residuos de arm64.
 Sin el arreglo falla igual que en macOS.
+
+## D-028 — Tiempo exacto alrededor de loops y saltos · F3 · aceptada
+- El audio que llega a TIDE salió del input 60 muestras antes. `TransportState` recuerda la
+  línea musical anterior al último salto o vuelta de loop, y `ppqAt()` la usa para las
+  muestras que se tocaron en ella. Medido con vueltas de loop en mitad de un bloque y con
+  bloques de 32 y 480: error < 10⁻⁹ de negra.
+- **TIDE en sync** es función pura del PPQ, sin acumular. Todas las formas tienen la cresta
+  en el golpe. El ataque de Dembow (3 ms) **termina** en el golpe, para no comerse el ataque
+  del synth. Los ciclos de compases cuentan compases, así que siguen en el tiempo fuerte en
+  cualquier métrica.
+- **TIDE libre (Hz) y los LFO de BREEZE** sí acumulan fase, porque con fase = tiempo × Hz
+  mover Rate daría saltos enormes. Se anclan a la posición de la canción:
+  - TIDE, al empezar, saltar o dar la vuelta al loop.
+  - BREEZE, solo al empezar la reproducción: un chorus que saltara en cada loop haría ruido.
+  - En los dos casos, dos renders desde el mismo punto son idénticos.
+- Un salto de fase, o un cambio de forma o de Rate, se cubre con un puente de 5 ms.
+- Con otra partición de bloques TIDE coincide a < 10⁻⁶, no bit a bit: el host da su posición
+  una vez por bloque y el último bit de ese número depende de dónde cae. BREEZE sí es
+  bit-idéntico.
+
+## D-029 — Destinos de TIDE · F3 · aceptada
+- **Wave:** WAVE va antes que TIDE en la cadena, así que el procesador mueve su Drive con un
+  LFO gemelo, evaluado a la hora musical del audio que está dentro de WAVE. El motor lo lee
+  una vez cada 64 muestras sobremuestreadas, en posiciones absolutas. El auto-gain sigue al
+  drive modulado.
+- **Filter a 0 %** saca el filtro del camino. Con todas las profundidades en 0, TIDE es un
+  null bit-exacto. Los coeficientes se calculan por muestra, sin escalones.
+- **Volume** solo atenúa y **Pan** es de potencia constante.
+- **Dembow** reparte 3-3-2 en 8 pasos por ciclo: con Rate en 1/2 (el valor por defecto) son
+  semicorcheas, y otros Rate dan el patrón más lento o más rápido.
+
+## D-030 — BREEZE: interpolación sinc y Sway sobre toda la señal · F3 · aceptada
+- **Interpolación:** el SPEC propone Hermite o all-pass. Se usa un sinc de 16 puntos con
+  ventana Kaiser (512 fases interpoladas), porque es plano hasta 12 kHz con error < 5·10⁻⁴ y
+  no zumba al mover el retardo: < −80 dB fuera de la zona del tono a 440 Hz, 3 kHz y 9 kHz.
+- **Sway** mueve toda la señal, también la parte directa, y no depende de Mix: con Mix en 0 %
+  es un vibrato de cinta puro. Mientras está activo retrasa el sonido hasta la amplitud del
+  vaivén (0 a 23 ms en el extremo de 25 cents a 0.2 Hz).
+- **Spread** reúne anchura, detune y velocidades distintas por voz. El detune es modulado, no
+  un cambio de afinación fijo.
+- La excursión de cada voz se limita a 3 ms, así que las voces quedan entre 5 y 25 ms. La
+  deriva lenta es un hash de su número de ciclo.
+- Mix y Pan usan seno y coseno: la raíz cuadrada tiene pendiente infinita en los extremos y
+  daba un click al llegar a 100 %.
