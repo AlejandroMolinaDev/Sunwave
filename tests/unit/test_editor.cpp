@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <set>
 #include <string>
 #include <typeinfo>
@@ -33,7 +34,76 @@ namespace
         proc.getWaveScope().reset();
         proc.getWaveScope().push (sine.data(), static_cast<int> (sine.size()), 0);
     }
+    /** Counts the pixels that a component asks to repaint, instead of painting them. */
+    struct RepaintCounter final : juce::CachedComponentImage
+    {
+        RepaintCounter (juce::Component& c, int& total) : owner (c), pixels (total) {}
+        void paint (juce::Graphics&) override {}
+        bool invalidateAll() override { return invalidate (owner.getLocalBounds()); }
+        bool invalidate (const juce::Rectangle<int>& r) override
+        {
+            pixels += r.getWidth() * r.getHeight();
+            return false;
+        }
+        void releaseResources() override {}
+
+        juce::Component& owner;
+        int& pixels;
+    };
 } // namespace
+
+// No window on screen here (the test servers have no window manager), so the editor's timer runs the
+// meters and the attachments, not the SYNC readout, the tab lights or the footer.
+TEST_CASE ("Meters and knobs repaint only what moves, and nothing at rest", "[ui]")
+{
+    test::TestHost host;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (host.proc->createEditorAndMakeActive());
+    auto& sunwaveEditor = dynamic_cast<SunwaveEditor&> (*editor);
+    auto& timer = *(juce::Timer*) &sunwaveEditor;   // a private base: only this cast reaches it
+    int pixels = 0;
+    const auto ticks = [&] (int count, const std::function<void (int)>& change)
+    {
+        pixels = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            change (i);
+            timer.timerCallback();
+        }
+        return pixels / count;
+    };
+    host.setParam (params::id::tideOn, 1.0f);
+    editor->setVisible (true);
+    editor->setCachedComponentImage (new RepaintCounter (*editor, pixels));
+
+    for (int tab : { SunwaveEditor::waveTab, SunwaveEditor::echoTab })
+    {
+        sunwaveEditor.showTab (tab);
+        ticks (10, [] (int) {});
+        CHECK (ticks (10, [] (int) {}) == 0);
+    }
+
+    // Levels: only the stretch of the bar that moved.
+    const int meters = ticks (60, [&host] (int i)
+    {
+        for (auto& peak : host.proc->getUiSnapshot().outputPeak)
+            peak.store (0.4f + 0.2f * static_cast<float> (std::sin (0.3 * i)));
+    });
+    CHECK (meters > 0);
+    CHECK (meters < 1000);
+
+    // Far over the scale, the bar stops at its end and comes back without asking for more.
+    const auto peakTo = [&host] (float level) { return [&host, level] (int) { for (auto& peak : host.proc->getUiSnapshot().outputPeak) peak.store (level); }; };
+    ticks (1, peakTo (2.0f));
+    CHECK (ticks (1, peakTo (30.0f)) <= 100);
+
+    // One knob: its own area.
+    const int knob = ticks (60, [&host] (int i) { host.setParam (params::id::echoFeedback, 40.0f + static_cast<float> (i % 20)); });
+    CHECK (knob > 0);
+    CHECK (knob < ui::layout::baseWidth * ui::layout::baseHeight / 40);
+
+    editor->setCachedComponentImage (nullptr);
+    host.proc->editorBeingDeleted (editor.get());
+}
 
 TEST_CASE ("Editor opens, scales 75-200 % with fixed aspect and closes", "[ui]")
 {

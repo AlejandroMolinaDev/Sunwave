@@ -12,10 +12,10 @@ SunwaveLookAndFeel::Fonts::Fonts()
 {
     const auto regular = juce::Typeface::createSystemTypefaceFor (SunwaveFonts::NunitoRegular_ttf, SunwaveFonts::NunitoRegular_ttfSize);
     const auto bold = juce::Typeface::createSystemTypefaceFor (SunwaveFonts::NunitoBold_ttf, SunwaveFonts::NunitoBold_ttfSize);
-    smallBold = juce::Font (juce::FontOptions (bold).withHeight (type::small));
+    smallBold = juce::Font (juce::FontOptions (bold).withHeight (type::small).withKerningFactor (0.03f));
     mediumRegular = juce::Font (juce::FontOptions (regular).withHeight (type::medium));
     mediumBold = juce::Font (juce::FontOptions (bold).withHeight (type::medium));
-    largeBold = juce::Font (juce::FontOptions (bold).withHeight (type::large));
+    largeBold = juce::Font (juce::FontOptions (bold).withHeight (type::large).withKerningFactor (0.09f));
 }
 
 SunwaveLookAndFeel::SunwaveLookAndFeel (const Theme& initialTheme)
@@ -28,135 +28,176 @@ void SunwaveLookAndFeel::setTheme (const Theme& newTheme)
 {
     theme = newTheme;
     setColour (juce::ResizableWindow::backgroundColourId, theme.background);
-    setColour (juce::Slider::trackColourId, theme.accent);
-    setColour (juce::Slider::backgroundColourId, theme.surface);
     setColour (juce::Label::textColourId, theme.text);
     setColour (juce::TooltipWindow::backgroundColourId, theme.text);
     setColour (juce::TooltipWindow::textColourId, theme.background);
     setColour (juce::ComboBox::textColourId, theme.text);
-    setColour (juce::PopupMenu::backgroundColourId, theme.surface);
+    setColour (juce::PopupMenu::backgroundColourId, theme.panel);
     setColour (juce::PopupMenu::textColourId, theme.text);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, theme.accent);
-    setColour (juce::PopupMenu::highlightedTextColourId, theme.background);
-    setColour (juce::TextEditor::backgroundColourId, theme.surface);
+    setColour (juce::PopupMenu::highlightedTextColourId, theme.onAccent);
+    setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);   // drawn rounded, see fillTextEditorBackground
     setColour (juce::TextEditor::textColourId, theme.text);
     setColour (juce::TextEditor::highlightColourId, theme.accent);
-    setColour (juce::TextEditor::highlightedTextColourId, theme.background);
+    setColour (juce::TextEditor::highlightedTextColourId, theme.onAccent);
     setColour (juce::CaretComponent::caretColourId, theme.accent);
-    setColour (juce::ListBox::backgroundColourId, theme.background);
+    setColour (juce::ListBox::backgroundColourId, theme.panel);
     setColour (juce::ScrollBar::thumbColourId, theme.secondary);
 }
 
-void SunwaveLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos,
-                                           float rotaryStartAngle, float rotaryEndAngle, juce::Slider& slider)
+const juce::Path& SunwaveLookAndFeel::shapeFor (int width, int height, float radius, bool outline) const
 {
-    const auto bounds = juce::Rectangle<int> (x, y, width, height).toFloat();
-    const float radius = 0.5f * juce::jmin (bounds.getWidth(), bounds.getHeight()) - 1.0f;
-    const auto centre = bounds.getCentre();
-    const float span = rotaryEndAngle - rotaryStartAngle;
-    const float angle = rotaryStartAngle + sliderPos * span;
-    // Bipolar controls fill the arc from zero, the others from the start.
-    const bool bipolar = slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0;
-    const float origin = rotaryStartAngle
-                         + (bipolar ? static_cast<float> (slider.valueToProportionOfLength (0.0)) * span : 0.0f);
+    for (const auto& s : shapes)
+        if (s.width == width && s.height == height && s.outline == outline && juce::exactlyEqual (s.radius, radius))
+            return s.path;
 
-    const juce::PathStrokeType thin (2.0f);
-    const auto arc = [&] (float from, float to, juce::Colour colour)
+    auto& s = shapes.emplace_back (Shape { width, height, radius, outline, {} });
+    const auto r = juce::Rectangle<int> (width, height).toFloat();
+    if (outline)
     {
         juce::Path p;
-        p.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, from, to, true);
-        g.setColour (colour);
-        g.strokePath (p, thin);
-    };
-    arc (rotaryStartAngle, rotaryEndAngle, theme.surface);
-    arc (juce::jmin (origin, angle), juce::jmax (origin, angle), theme.accent);
-
-    const float disc = radius - 4.0f;
-    g.setColour (theme.text);
-    g.fillEllipse (centre.x - disc, centre.y - disc, 2.0f * disc, 2.0f * disc);
-    g.setColour (theme.background);
-    g.drawLine (juce::Line<float> (centre.getPointOnCircumference (disc * 0.35f, angle),
-                                   centre.getPointOnCircumference (disc - 2.0f, angle)), 2.0f);
+        p.addRoundedRectangle (r.reduced (0.5f), radius - 0.5f);
+        juce::PathStrokeType (1.0f).createStrokedPath (s.path, p);
+    }
+    else
+        s.path.addRoundedRectangle (r, radius);
+    return s.path;
 }
 
-void SunwaveLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button, bool highlighted, bool)
+void SunwaveLookAndFeel::fillRounded (juce::Graphics& g, juce::Rectangle<int> r, juce::Colour colour, float radius) const
 {
-    const auto r = button.getLocalBounds();
+    g.setColour (colour);
+    g.fillPath (shapeFor (r.getWidth(), r.getHeight(), radius, false), juce::AffineTransform::translation (r.getPosition().toFloat()));
+}
+
+void SunwaveLookAndFeel::outlineRounded (juce::Graphics& g, juce::Rectangle<int> r, juce::Colour colour, float radius) const
+{
+    g.setColour (colour);
+    g.fillPath (shapeFor (r.getWidth(), r.getHeight(), radius, true), juce::AffineTransform::translation (r.getPosition().toFloat()));
+}
+
+void SunwaveLookAndFeel::fillCard (juce::Graphics& g, juce::Rectangle<int> r) const
+{
+    constexpr int radius = static_cast<int> (shape::card), size = 2 * radius;
+    g.setColour (theme.panel);
+    g.fillRect (r.reduced (0, radius));
+    // The strips overlap the middle: edges that only touch leave a faint seam at fractional zooms.
+    g.fillRect (r.withHeight (radius + 2).reduced (radius, 0));
+    g.fillRect (r.withTop (r.getBottom() - radius - 2).reduced (radius, 0));
+    for (const auto corner : { r.withSize (size, size), r.withLeft (r.getRight() - size).withHeight (size),
+                               r.withTop (r.getBottom() - size).withWidth (size), r.withTop (r.getBottom() - size).withLeft (r.getRight() - size) })
+        if (g.clipRegionIntersects (corner))
+        {
+            const ScopedClip clip (g, corner);
+            g.fillEllipse (corner.toFloat());
+        }
+}
+
+/**
+ * power:   solid accent when on, with a light: the one thing to look for on a page.
+ * option:  a soft tint when on, so several of them do not shout.
+ * segment: one of a group sharing a track (2x / 4x).
+ */
+void SunwaveLookAndFeel::drawSwitch (juce::Graphics& g, const juce::Button& button, ButtonRole role, bool highlighted, bool down) const
+{
     const bool on = button.getToggleState();
-    g.setColour (on ? theme.accent : theme.surface);
-    g.fillRect (r);
-    if (highlighted)
+    auto r = button.getLocalBounds();
+    auto ink = theme.secondary;
+
+    if (role == ButtonRole::segment)
     {
-        g.setColour (theme.text);
-        g.drawRect (r, 1);
+        r = r.reduced (3);
+        if (on)
+            fillRounded (g, r, theme.accentSoft, shape::small);
+        ink = on ? theme.accentInk : (highlighted ? theme.text : theme.secondary);
     }
-    g.setColour (on ? theme.background : theme.secondary);
+    else if (role == ButtonRole::option)
+    {
+        fillRounded (g, r, on ? theme.accentSoft : (highlighted || down ? theme.hover : theme.surface));
+        if (on && highlighted)
+            outlineRounded (g, r, theme.accent);
+        ink = on ? theme.accentInk : (highlighted ? theme.text : theme.secondary);
+    }
+    else
+    {
+        fillRounded (g, r, on ? theme.accent : (highlighted || down ? theme.hover : theme.surface));
+        if (on && highlighted)
+            outlineRounded (g, r, theme.accentInk);
+        ink = on ? theme.onAccent : (highlighted ? theme.text : theme.secondary);
+        const auto light = r.removeFromLeft (layout::grid * 4).withSizeKeepingCentre (8, 8).toFloat();
+        g.setColour (ink);
+        if (on)
+            g.fillEllipse (light);
+        else
+            g.drawEllipse (light.reduced (0.75f), 1.5f);
+        r.removeFromRight (layout::grid);
+    }
+    g.setColour (ink);
     g.setFont (fonts.mediumBold);
-    g.drawText (button.getButtonText(), r, juce::Justification::centred, false);
+    g.drawText (button.getButtonText(), r, role == ButtonRole::power ? juce::Justification::centredLeft : juce::Justification::centred, false);
+}
+
+void SunwaveLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button, bool highlighted, bool down)
+{
+    drawSwitch (g, button, ButtonRole::option, highlighted, down);
 }
 
 void SunwaveLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour&, bool highlighted, bool down)
 {
-    g.fillAll (down || button.getToggleState() ? theme.accent : theme.surface);
-    if (highlighted && ! down)
-    {
-        g.setColour (theme.text);
-        g.drawRect (button.getLocalBounds(), 1);
-    }
+    fillRounded (g, button.getLocalBounds(), down || button.getToggleState() ? theme.accent : (highlighted ? theme.hover : theme.surface));
 }
 
 void SunwaveLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool down)
 {
-    g.setColour (down || button.getToggleState() ? theme.background : (button.isEnabled() ? theme.text : theme.secondary));
+    g.setColour (down || button.getToggleState() ? theme.onAccent : (button.isEnabled() ? theme.text : theme.secondary));
     g.setFont (fonts.mediumBold);
     g.drawText (button.getButtonText(), button.getLocalBounds(), juce::Justification::centred, true);
+}
+
+void SunwaveLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height, juce::TextEditor&)
+{
+    fillRounded (g, { width, height }, theme.surface);
 }
 
 void SunwaveLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
 {
     if (editor.hasKeyboardFocus (true))
-    {
-        g.setColour (theme.accent);
-        g.drawRect (0, 0, width, height, 1);
-    }
+        outlineRounded (g, { width, height }, theme.accent);
 }
 
 void SunwaveLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height, bool vertical,
-                                        int thumbStart, int thumbSize, bool, bool)
+                                        int thumbStart, int thumbSize, bool mouseOver, bool mouseDown)
 {
-    g.setColour (theme.surface);
-    g.fillRect (x, y, width, height);
-    g.setColour (theme.secondary);
-    g.fillRect (vertical ? juce::Rectangle<int> (x, thumbStart, width, thumbSize) : juce::Rectangle<int> (thumbStart, y, thumbSize, height));
+    auto thumb = vertical ? juce::Rectangle<int> (x, thumbStart, width, thumbSize).reduced (1, 0) : juce::Rectangle<int> (thumbStart, y, thumbSize, height).reduced (0, 1);
+    juce::ignoreUnused (y, height);
+    g.setColour (mouseOver || mouseDown ? theme.secondary : theme.line);
+    g.fillRoundedRectangle (thumb.toFloat(), 3.0f);   // its size changes: not worth keeping
 }
 
 void SunwaveLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool, int, int, int, int,
                                        juce::ComboBox& box)
 {
-    g.setColour (theme.surface);
-    g.fillRect (0, 0, width, height);
-    if (box.isMouseOver (true))
-    {
-        g.setColour (theme.text);
-        g.drawRect (0, 0, width, height, 1);
-    }
+    const bool lit = box.isMouseOver (true) || box.isPopupActive();
+    fillRounded (g, { width, height }, lit ? theme.hover : theme.surface);
     // Small "v" made of two lines.
     const float cx = static_cast<float> (width - layout::grid * 2);
     const float cy = 0.5f * static_cast<float> (height);
-    g.setColour (theme.accent);
-    g.drawLine (cx - 4.0f, cy - 2.0f, cx, cy + 2.0f, 1.5f);
-    g.drawLine (cx, cy + 2.0f, cx + 4.0f, cy - 2.0f, 1.5f);
+    g.setColour (lit ? theme.accent : theme.secondary);
+    g.drawLine (cx - 4.0f, cy - 2.0f, cx, cy + 2.0f, 1.75f);
+    g.drawLine (cx, cy + 2.0f, cx + 4.0f, cy - 2.0f, 1.75f);
 }
 
 void SunwaveLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
 {
-    label.setBounds (0, 0, box.getWidth() - layout::grid * 3, box.getHeight());
+    label.setBounds (layout::grid / 2, 0, box.getWidth() - layout::grid * 3 - layout::grid / 2, box.getHeight());
     label.setFont (getComboBoxFont (box));
 }
 
-void SunwaveLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int, int)
+void SunwaveLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
 {
-    g.fillAll (theme.surface);
+    g.fillAll (theme.panel);
+    g.setColour (theme.line);
+    g.drawRect (0, 0, width, height, 1);
 }
 
 void SunwaveLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator,
@@ -166,60 +207,27 @@ void SunwaveLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Recta
 {
     if (isSeparator)
     {
-        g.setColour (theme.secondary);
-        g.fillRect (area.withSizeKeepingCentre (area.getWidth(), 1));
+        g.setColour (theme.line);
+        g.fillRect (area.withSizeKeepingCentre (area.getWidth() - 2 * layout::grid, 1));
         return;
     }
     const bool lit = isHighlighted && isActive;
     if (lit)
-    {
-        g.setColour (theme.accent);
-        g.fillRect (area);
-    }
+        fillRounded (g, area.reduced (3, 1), theme.accent, shape::small);
     auto r = area.reduced (layout::grid, 0);
     const auto tick = r.removeFromLeft (layout::grid * 2).withSizeKeepingCentre (6, 6).toFloat();
-    g.setColour (lit ? theme.background : theme.accent);
+    g.setColour (lit ? theme.onAccent : theme.accent);
     if (isTicked)
         g.fillEllipse (tick);
-    g.setColour (lit ? theme.background : (isActive ? theme.text : theme.secondary));
+    g.setColour (lit ? theme.onAccent : (isActive ? theme.text : theme.secondary));
     g.setFont (fonts.mediumRegular);
     g.drawText (text, r, juce::Justification::centredLeft, true);
-}
-
-void SunwaveLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
-                                           float sliderPos, float minSliderPos, float maxSliderPos,
-                                           juce::Slider::SliderStyle style, juce::Slider& slider)
-{
-    if (style != juce::Slider::LinearBarVertical)
-    {
-        LookAndFeel_V4::drawLinearSlider (g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
-        return;
-    }
-
-    // Filled vertical slider: surface track, accent fill from the bottom.
-    const auto bounds = juce::Rectangle<float> (static_cast<float> (x), static_cast<float> (y),
-                                                static_cast<float> (width), static_cast<float> (height));
-    g.setColour (theme.surface);
-    g.fillRect (bounds);
-
-    const float top = juce::jlimit (bounds.getY(), bounds.getBottom(), sliderPos);
-    g.setColour (slider.isEnabled() ? theme.accent : theme.secondary);
-    g.fillRect (bounds.withTop (top));
-
-    // Thin line marking the default value.
-    if (slider.isDoubleClickReturnEnabled())
-    {
-        const double def = slider.getDoubleClickReturnValue();
-        const float defY = static_cast<float> (slider.getPositionOfValue (def));
-        g.setColour (theme.text.withAlpha (0.35f));
-        g.fillRect (bounds.getX(), defY, bounds.getWidth(), 1.0f);
-    }
 }
 
 void SunwaveLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text, int width, int height)
 {
     g.fillAll (theme.text);
-    g.setColour (theme.background);
+    g.setColour (theme.panel);
     g.setFont (fonts.mediumRegular);
     g.drawFittedText (text, juce::Rectangle<int> (width, height).reduced (layout::grid), juce::Justification::centredLeft, 8);
 }

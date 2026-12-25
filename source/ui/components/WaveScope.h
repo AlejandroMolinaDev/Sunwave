@@ -16,8 +16,8 @@ namespace sunwave::ui
 /**
  * WAVE visor. Left: the static transfer curve. Right: one cycle of the real WAVE
  * input (drawn peak-normalised, shaped at its real level) and what the curve does to it. Curves are blended with
- * Round by Morph, like the DSP. Paths are rebuilt (in preallocated storage) only
- * when a new frame arrives or a displayed parameter changes.
+ * Round by Morph, like the DSP. Paths are rebuilt (in preallocated storage) only when a new frame
+ * arrives or a displayed parameter changes, and a new frame repaints only the right-hand box.
  */
 class WaveScope final : public juce::Component, public juce::SettableTooltipClient
 {
@@ -50,11 +50,13 @@ public:
         {
             settings = now;
             changed = true;
+            rebuildCurve();
+            repaint (curveBox);
         }
         if (changed)
         {
-            rebuild();
-            repaint();
+            rebuildCycle();
+            repaint (waveBox);
         }
         return changed;
     }
@@ -65,40 +67,46 @@ public:
         curveBox = r.removeFromLeft (layout::grid * 16);
         r.removeFromLeft (layout::grid);
         waveBox = r;
-        rebuild();
+        rebuildCurve();
+        rebuildCycle();
     }
 
     void paint (juce::Graphics& g) override
     {
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
         const auto& theme = laf.getTheme();
-        g.fillAll (theme.background);
-        g.setColour (theme.surface);
-        g.fillRect (curveBox);
-        g.fillRect (waveBox);
-
-        const auto curvePlot = plotArea (curveBox);
-        const auto wavePlot = plotArea (waveBox);
-        g.setColour (theme.background);
-        g.fillRect (curvePlot.getX(), curvePlot.getCentreY(), curvePlot.getWidth(), 1.0f);
-        g.fillRect (curvePlot.getCentreX(), curvePlot.getY(), 1.0f, curvePlot.getHeight());
-        g.fillRect (wavePlot.getX(), wavePlot.getCentreY(), wavePlot.getWidth(), 1.0f);
-
-        g.setColour (theme.secondary);
+        g.fillAll (theme.panel);
+        const juce::PathStrokeType stroke (1.75f);
         g.setFont (laf.getFonts().smallBold);
-        auto curveTitle = curveBox.reduced (layout::grid, 0).removeFromTop (layout::grid * 2);
-        auto waveTitle = waveBox.reduced (layout::grid, 0).removeFromTop (layout::grid * 2);
-        g.drawText ("CURVE", curveTitle, juce::Justification::centredLeft, false);
-        g.drawText ("IN", waveTitle.removeFromLeft (layout::grid * 3), juce::Justification::centredLeft, false);
-        g.setColour (theme.accent);
-        g.drawText ("OUT", waveTitle.removeFromLeft (layout::grid * 4), juce::Justification::centredLeft, false);
 
-        const juce::PathStrokeType stroke (1.5f);
-        g.strokePath (transferPath, stroke);
-        g.setColour (theme.secondary);
-        g.strokePath (inputPath, stroke);
-        g.setColour (theme.accent);
-        g.strokePath (outputPath, stroke);
+        if (g.clipRegionIntersects (curveBox))
+        {
+            laf.fillRounded (g, curveBox, theme.screen);
+            const auto plot = plotArea (curveBox);
+            g.setColour (theme.screenLine);
+            g.fillRect (plot.getX(), plot.getCentreY(), plot.getWidth(), 1.0f);
+            g.fillRect (plot.getCentreX(), plot.getY(), 1.0f, plot.getHeight());
+            g.setColour (theme.screenText);
+            g.drawText ("CURVE", titleArea (curveBox), juce::Justification::centredLeft, false);
+            g.setColour (theme.trace);
+            g.strokePath (transferPath, stroke);
+        }
+        if (g.clipRegionIntersects (waveBox))
+        {
+            laf.fillRounded (g, waveBox, theme.screen);
+            const auto plot = plotArea (waveBox);
+            g.setColour (theme.screenLine);
+            g.fillRect (plot.getX(), plot.getCentreY(), plot.getWidth(), 1.0f);
+            for (int i = 1; i < 4; ++i)
+                g.fillRect (plot.getX() + 0.25f * static_cast<float> (i) * plot.getWidth(), plot.getY(), 1.0f, plot.getHeight());
+            auto title = titleArea (waveBox);
+            g.setColour (theme.screenText);
+            g.drawText ("IN", title.removeFromLeft (layout::grid * 3), juce::Justification::centredLeft, false);
+            g.strokePath (inputPath, juce::PathStrokeType (1.25f));
+            g.setColour (theme.trace);
+            g.drawText ("OUT", title.removeFromLeft (layout::grid * 4), juce::Justification::centredLeft, false);
+            g.strokePath (outputPath, stroke);
+        }
     }
 
 private:
@@ -117,7 +125,11 @@ private:
 
     static juce::Rectangle<float> plotArea (juce::Rectangle<int> box)
     {
-        return box.reduced (layout::grid).withTrimmedTop (layout::grid).toFloat();
+        return box.reduced (layout::grid + 4, layout::grid).withTrimmedTop (layout::grid * 2).toFloat();
+    }
+    static juce::Rectangle<int> titleArea (juce::Rectangle<int> box)
+    {
+        return box.reduced (layout::grid + 4, layout::grid / 2).removeFromTop (layout::grid * 2);
     }
 
     /** Extracts one period from the frame into `cycle`; silent frames are ignored. */
@@ -162,15 +174,13 @@ private:
         return static_cast<float> (y);
     }
 
-    void rebuild()
+    /** Transfer curve, x in [-1.2, 1.2]; the vertical axis grows if the curve needs it. */
+    void rebuildCurve()
     {
         transferPath.clear();
-        inputPath.clear();
-        outputPath.clear();
         if (curveBox.isEmpty() || settings.curve < 0)
             return;
 
-        // Transfer curve, x in [-1.2, 1.2]; the vertical axis grows if the curve needs it.
         std::array<float, numPoints> ys;
         float range = 1.2f;
         for (size_t i = 0; i < numPoints; ++i)
@@ -179,12 +189,21 @@ private:
             range = juce::jmax (range, std::abs (ys[i]));
         }
         addLine (transferPath, ys, plotArea (curveBox), range);
+    }
+
+    void rebuildCycle()
+    {
+        inputPath.clear();
+        outputPath.clear();
+        if (waveBox.isEmpty() || settings.curve < 0)
+            return;
 
         // The cycle is drawn normalised to its peak, but shaped at its real level (the curves
         // depend on it: -20 dBFS at 6 dB drive barely saturates). Glass is level-independent in
         // the DSP (envelope-normalised), so it is shaped at the normalised level.
         const auto curve = static_cast<wave::Curve> (juce::jlimit (0, wave::numCurves - 1, settings.curve));
         const double level = curve == wave::Curve::glass ? 1.0 : static_cast<double> (cyclePeak);
+        std::array<float, numPoints> ys;
         float outRange = 1.0f;
         for (size_t i = 0; i < numPoints; ++i)
         {

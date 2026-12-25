@@ -54,34 +54,35 @@ void SunwaveEditor::SyncReadout::refresh()
     const double newBpm = s.bpm.load();
     const bool nowPlaying = s.playing.load();
     const int newLight = tideOn->load() > 0.5f ? juce::roundToInt (16.0f + 16.0f * juce::jlimit (-1.0f, 1.0f, processor.getTideValue())) : 0;
-    if (! juce::exactlyEqual (newBpm, bpm) || nowPlaying != playing || newLight != light)
+    if (! juce::exactlyEqual (newBpm, bpm) || nowPlaying != playing)
     {
         bpm = newBpm;
         playing = nowPlaying;
-        light = newLight;
+        tempo = juce::String (bpm, 1) + " BPM";
         repaint();
     }
+    if (std::exchange (light, newLight) != newLight)
+        repaint (dotArea());
 }
 
 void SunwaveEditor::SyncReadout::paintButton (juce::Graphics& g, bool highlighted, bool)
 {
     const auto& laf = static_cast<ui::SunwaveLookAndFeel&> (getLookAndFeel());
     const auto& theme = laf.getTheme();
-    auto r = getLocalBounds();
-    g.setColour (getToggleState() ? theme.accent : theme.surface);
-    g.fillRect (r);
-    if (highlighted)
-    {
-        g.setColour (theme.text);
-        g.drawRect (r, 1);
-    }
-    const auto dot = r.removeFromRight (ui::layout::grid * 3).withSizeKeepingCentre (ui::layout::grid + 2, ui::layout::grid + 2).toFloat();
-    g.setColour (getToggleState() ? theme.background : theme.secondary.interpolatedWith (theme.accent, static_cast<float> (juce::jmax (0, light)) / 32.0f));
-    g.fillEllipse (dot);
-    r.removeFromLeft (ui::layout::grid);
-    g.setColour (getToggleState() ? theme.background : (playing ? theme.text : theme.secondary));
+    const bool open = getToggleState();
+    laf.fillRounded (g, getLocalBounds(), open ? theme.accent : (highlighted ? theme.hover : theme.surface));
+    const auto rest = open ? theme.onAccent : theme.secondary;
+    g.setColour (rest.interpolatedWith (open ? theme.onAccent : theme.accent, static_cast<float> (juce::jmax (0, light)) / 32.0f));
+    g.fillEllipse (dotArea().toFloat());
+    auto r = getLocalBounds().withTrimmedLeft (ui::layout::grid + 4);
+    if (! g.clipRegionIntersects (r.withTrimmedRight (ui::layout::grid * 4)))
+        return;   // only the light changed
+    g.setColour (rest);
+    g.setFont (laf.getFonts().smallBold);
+    g.drawText ("SYNC", r.removeFromLeft (ui::layout::grid * 5), juce::Justification::centredLeft, false);
+    g.setColour (open ? theme.onAccent : (playing ? theme.text : theme.secondary));
     g.setFont (laf.getFonts().mediumBold);
-    g.drawText ("SYNC " + juce::String (bpm, 1) + " BPM", r, juce::Justification::centredLeft, false);
+    g.drawText (tempo, r, juce::Justification::centredLeft, false);
 }
 
 // ------------------------------------------------------------------ SunwaveEditor
@@ -89,9 +90,9 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
     : AudioProcessorEditor (p),
       processor (p),
       summer (p.getState(), params::id::summer, "Summer",
-               utf8 ("SUMMER: cu\xc3\xa1nto verano hay en total. Mueve a la vez ISLAND, BREEZE, TIDE, ECHO, SHORE y SEA sin cambiar el volumen. Automat\xc3\xadzalo hacia el drop; al 0 % los efectos desaparecen.")),
+               utf8 ("SUMMER: cu\xc3\xa1nto verano hay en total. Mueve a la vez ISLAND, BREEZE, TIDE, ECHO, SHORE y SEA sin cambiar el volumen. Automat\xc3\xadzalo hacia el drop; al 0 % los efectos desaparecen."), true),
       sunset (p.getState(), params::id::sunset, "Sunset",
-               utf8 ("SUNSET: de mediod\xc3\xad" "a a atardecer. Al subir, todo se vuelve m\xc3\xa1s c\xc3\xa1lido, oscuro y lento. S\xc3\xba" "belo en versos y puentes; b\xc3\xa1jalo en el coro.")),
+               utf8 ("SUNSET: de mediod\xc3\xad" "a a atardecer. Al subir, todo se vuelve m\xc3\xa1s c\xc3\xa1lido, oscuro y lento. S\xc3\xba" "belo en versos y puentes; b\xc3\xa1jalo en el coro."), true),
       waveDrive (p.getState(), params::id::waveDrive, "Wave",
                utf8 ("WAVE (Drive): cu\xc3\xa1nta saturaci\xc3\xb3n. Necesita WAVE encendido en su pesta\xc3\xb1" "a.")),
       islandMix (p.getState(), params::id::islandMix, "Island",
@@ -122,6 +123,8 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
       browser (p),
       presetBar (p)
 {
+    setOpaque (true);   // paint() fills the whole window
+
     // Read the saved scale first: setResizeLimits() below triggers resized().
     const float savedScale = juce::jlimit (ui::layout::minScale, ui::layout::maxScale, processor.getUiScale());
 
@@ -146,7 +149,7 @@ SunwaveEditor::SunwaveEditor (SunwaveAudioProcessor& p)
     for (int i = 0; i < numModuleTabs; ++i)
     {
         const auto k = static_cast<size_t> (i);
-        tabs[k] = std::make_unique<ui::TabButton> (info[i].title, true, info[i].tooltip);
+        tabs[k] = std::make_unique<ui::TabButton> (info[i].title, i == 0 ? ui::TabButton::Place::first : (i == numModuleTabs - 1 ? ui::TabButton::Place::last : ui::TabButton::Place::middle), info[i].tooltip);
         tabs[k]->onClick = [this, i] { showTab (i); };
         powers[k].push_back (p.getState().getRawParameterValue (info[i].power));
         content.addAndMakeVisible (*tabs[k]);
@@ -227,6 +230,9 @@ void SunwaveEditor::setTheme (const juce::String& name)
 
 void SunwaveEditor::paint (juce::Graphics& g)
 {
+    // Everything but the inside of the cards, which `content` paints: no pixel is filled twice.
+    for (const auto& card : content.cards())
+        g.excludeClipRegion (card.reduced (1, static_cast<int> (ui::shape::card)).toFloat().transformedBy (content.getTransform()).getLargestIntegerWithin());
     g.fillAll (lookAndFeel.getTheme().background);
 }
 
@@ -239,90 +245,125 @@ void SunwaveEditor::resized()
         processor.setUiScale (zoom);
 }
 
+SunwaveEditor::Content::Content (SunwaveEditor& o)
+    : owner (o), version (juce::String ("v") + SUNWAVE_VERSION_STRING + "  " + o.processor.getFormatName())
+{
+    // A sun setting over two waves, 28 x 28.
+    sun.addCentredArc (14.0f, 16.0f, 9.0f, 9.0f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+    sun.closeSubPath();
+    juce::Path swell;
+    for (const float y : { 20.5f, 25.5f })
+    {
+        swell.startNewSubPath (2.0f, y);
+        for (int i = 0; i < 3; ++i)
+            swell.quadraticTo (6.0f + 8.0f * static_cast<float> (i), y + (i % 2 == 0 ? -3.5f : 3.5f), 10.0f + 8.0f * static_cast<float> (i), y);
+    }
+    juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (waves, swell);
+}
+
 void SunwaveEditor::Content::resized()
 {
     using namespace ui::layout;
     auto& o = owner;
     auto r = getLocalBounds();
-    o.headerArea = r.removeFromTop (grid * 5);
-    o.footerArea = r.removeFromBottom (grid * 4);
-    o.themeBox.setBounds (o.headerArea.withTrimmedRight (grid * 2).removeFromRight (grid * 18).withSizeKeepingCentre (grid * 18, grid * 3));
-    r.reduce (grid * 2, grid);
-
-    auto left = r.removeFromLeft (grid * 60);
-    r.removeFromLeft (grid * 2);
-    auto right = r;
+    o.headerArea = r.removeFromTop (grid * 6 + 4);
+    o.footerArea = r.removeFromBottom (grid * 4 + 4);
+    o.themeBox.setBounds (o.headerArea.withTrimmedRight (grid * 2).removeFromRight (grid * 17).withSizeKeepingCentre (grid * 17, grid * 4));
+    o.presetBar.setBounds (o.headerArea.withSizeKeepingCentre (grid * 54, grid * 4));
+    r.reduce (grid * 2, 0);
+    leftCard = r.removeFromLeft (grid * 59 + 4);
+    r.removeFromLeft (grid + 4);
+    rightCard = r;
 
     // --- left, from the bottom up
-    auto meters = left.removeFromBottom (grid * 9);
-    o.inputGain.setBounds (meters.removeFromLeft (grid * 10));
-    o.outputGain.setBounds (meters.removeFromRight (grid * 10));
-    meters.reduce (grid, 0);
-    o.sync.setBounds (meters.removeFromTop (grid * 4));
-    meters.removeFromTop (grid);
-    o.inputMeter.setBounds (meters.removeFromTop (grid + 4));
-    meters.removeFromTop (grid);
-    o.outputMeter.setBounds (meters.removeFromTop (grid + 4));
-    left.removeFromBottom (grid);
+    auto left = leftCard.reduced (grid * 2, grid + 4);
+    auto divider = [&left] { return left.removeFromBottom (grid * 2).withSizeKeepingCentre (left.getWidth(), 1); };
+    auto levels = left.removeFromBottom (grid * 9);
+    o.inputGain.setBounds (levels.removeFromLeft (grid * 9));
+    o.outputGain.setBounds (levels.removeFromRight (grid * 9));
+    levels.reduce (grid * 2, 0);
+    o.sync.setBounds (levels.removeFromTop (grid * 4));
+    levels.removeFromTop (grid);
+    o.inputMeter.setBounds (levels.removeFromTop (grid + 4));
+    levels.removeFromTop (grid);
+    o.outputMeter.setBounds (levels.removeFromTop (grid + 4));
+    dividers[0] = divider();
 
-    auto keys = left.removeFromBottom (grid * 6);
+    // Menus have a margin of half a grid step on each side: let it hang out of the column.
+    auto keys = left.removeFromBottom (grid * 6).expanded (grid / 2, 0);
     o.key.setBounds (keys.removeFromLeft (grid * 10));
-    o.scale.setBounds (keys.removeFromLeft (grid * 23));
+    o.scale.setBounds (keys.removeFromLeft (grid * 21));
     o.tuning.setBounds (keys.removeFromLeft (grid * 14));
     o.listen.setBounds (keys.withTrimmedTop (grid * 2).reduced (grid / 2, 0));
     left.removeFromBottom (grid);
-
-    auto choices = left.removeFromBottom (grid * 6);
+    auto choices = left.removeFromBottom (grid * 6).expanded (grid / 2, 0);
     o.source.setBounds (choices.removeFromLeft (choices.getWidth() / 2));
     o.scene.setBounds (choices);
-    left.removeFromBottom (grid);
+    dividers[1] = divider();
 
     const int sliderW = left.getWidth() / 6;
+    left.setWidth (sliderW * 6);
+    dividers[2] = { left.getX() + 2 * sliderW, left.getY() + grid * 3, 1, left.getHeight() - grid * 6 };
+    dividers[3] = dividers[2].withX (left.getX() + 5 * sliderW);
     for (auto* s : { &o.summer, &o.sunset, &o.waveDrive, &o.islandMix, &o.tideDepth, &o.mix })
-        s->setBounds (left.removeFromLeft (sliderW));
+        s->setBounds (left.removeFromLeft (sliderW).reduced (1, 0));
 
     // --- right
-    constexpr int gap = grid / 2, tabH = grid * 3 + gap;
-    const int tabW = (right.getWidth() - 3 * gap) / 4;
-    for (int row = 0; row < 2; ++row)
-    {
-        auto line = right.removeFromTop (tabH);
-        for (int i = 0; i < 4; ++i)
-        {
-            o.tabs[static_cast<size_t> (4 * row + i)]->setBounds (line.removeFromLeft (tabW));
-            line.removeFromLeft (gap);
-        }
-        right.removeFromTop (row == 0 ? gap : grid);
-    }
-    o.presetBar.setBounds (right.removeFromBottom (grid * 4));
-    right.removeFromBottom (grid);
-    for (int i = 0; i < numTabs; ++i)
-        o.page (i).setBounds (right);
+    auto right = rightCard.reduced (grid + 4);
+    auto path = right.removeFromTop (grid * 6);
+    const int tabW = path.getWidth() / numModuleTabs;
+    for (auto& tab : o.tabs)
+        tab->setBounds (path.removeFromLeft (tabW));
+    right.removeFromTop (grid / 2);
+    for (int i = 0; i < numTabs; ++i)   // module pages start with the labels of their menus
+        o.page (i).setBounds (i < numModuleTabs ? right : right.withTrimmedTop (grid));
+    filledByChildren = { rightCard.reduced (grid + 4).withHeight (grid * 6), o.hostInfo.getBounds(), o.inputMeter.getBounds(), o.outputMeter.getBounds() };
 }
 
 void SunwaveEditor::Content::paint (juce::Graphics& g)
 {
-    const auto& theme = owner.lookAndFeel.getTheme();
-    const auto& fonts = owner.lookAndFeel.getFonts();
+    const auto& laf = owner.lookAndFeel;
+    const auto& theme = laf.getTheme();
+    const auto& fonts = laf.getFonts();
     using namespace ui::layout;
 
     if (g.clipRegionIntersects (owner.headerArea))
     {
         auto header = owner.headerArea.reduced (grid * 2, 0);
+        const auto mark = header.withWidth (30).withSizeKeepingCentre (30, 28);
+        if (const ui::ScopedClip clip (g, mark); clip)
+        {
+            const auto place = juce::AffineTransform::translation (mark.getPosition().toFloat());
+            g.setColour (theme.accent);
+            g.fillPath (sun, place);
+            g.setColour (theme.text);
+            g.fillPath (waves, place);
+        }
         g.setColour (theme.text);
         g.setFont (fonts.largeBold);
-        g.drawText ("SUNWAVE", header, juce::Justification::centredLeft, false);
+        g.drawText ("SUNWAVE", header.withTrimmedLeft (grid * 5), juce::Justification::centredLeft, false);
         g.setColour (theme.secondary);
-        g.setFont (fonts.mediumRegular);
-        g.drawText (juce::String ("v") + SUNWAVE_VERSION_STRING + "   " + owner.processor.getFormatName(),
-                    header.withTrimmedRight (grid * 20), juce::Justification::centredRight, false);
-        g.setColour (theme.surface);
-        g.fillRect (owner.headerArea.withTop (owner.headerArea.getBottom() - 1));
+        g.setFont (fonts.smallBold);
+        g.drawText (version, header.withTrimmedRight (grid * 19), juce::Justification::centredRight, false);
+    }
+    if (g.clipRegionIntersects (leftCard) || g.clipRegionIntersects (rightCard))
+    {
+        const juce::Graphics::ScopedSaveState state (g);
+        for (const auto& area : filledByChildren)
+            if (g.clipRegionIntersects (area))
+                g.excludeClipRegion (area);
+        for (const auto& card : cards())
+            if (g.clipRegionIntersects (card))
+                laf.fillCard (g, card);
+    }
+    if (g.clipRegionIntersects (leftCard))
+    {
+        g.setColour (theme.line);
+        for (const auto& line : dividers)
+            g.fillRect (line);
     }
     if (g.clipRegionIntersects (owner.footerArea))
     {
-        g.setColour (theme.surface);
-        g.fillRect (owner.footerArea.withHeight (1));
         g.setColour (theme.text);
         g.setFont (fonts.mediumRegular);
         g.drawFittedText (owner.footerText, owner.footerArea.reduced (grid * 2, 0), juce::Justification::centredLeft, 2, 0.8f);

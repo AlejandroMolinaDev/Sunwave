@@ -7,12 +7,17 @@
 namespace sunwave::ui
 {
 
-/** Flat tab: accent fill when active, optional power dot showing whether the module is on. */
+/**
+ * One stop of the signal path. The tabs stand side by side in processing order, joined by a line;
+ * the light on it shows whether the module is on, and the open one is filled.
+ */
 class TabButton final : public juce::Button
 {
 public:
-    TabButton (const juce::String& title, bool hasPowerDot, const juce::String& tooltipEs)
-        : juce::Button (title), showDot (hasPowerDot)
+    enum class Place { first, middle, last };
+
+    TabButton (const juce::String& title, Place placeInPath, const juce::String& tooltipEs)
+        : juce::Button (title), place (placeInPath)
     {
         setButtonText (title);
         setTooltip (tooltipEs);
@@ -36,33 +41,32 @@ public:
         const auto& theme = laf.getTheme();
         const bool active = getToggleState();
 
-        g.fillAll (active ? theme.accent : theme.surface);
-        if (highlighted && ! active)
-        {
-            g.setColour (theme.accent);
-            g.fillRect (getLocalBounds().removeFromBottom (2));
-        }
+        g.fillAll (theme.panel);
+        auto label = getLocalBounds();
+        const auto path = label.removeFromTop (layout::grid * 2 + 4);
+        const auto light = path.withSizeKeepingCentre (10, 10);
+        g.setColour (theme.line);
+        // From -1: the edge shared with the previous tab stays solid at fractional zooms.
+        const int from = place == Place::first ? light.getRight() : -1, to = place == Place::last ? light.getX() : getWidth();
+        for (const auto piece : { juce::Range<int> (from, light.getX() - 3), juce::Range<int> (juce::jmax (from, light.getRight() + 3), to) })
+            if (! piece.isEmpty())
+                g.fillRect (piece.getStart(), path.getCentreY() - 1, piece.getLength(), 2);
+        g.setColour (powered ? theme.accent : theme.secondary);
+        if (powered)
+            g.fillEllipse (light.toFloat());
+        else
+            g.drawEllipse (light.toFloat().reduced (1.75f), 1.5f);
 
-        auto area = getLocalBounds();
-        if (showDot)
-        {
-            const auto dot = area.removeFromRight (layout::grid * 2)
-                                 .withSizeKeepingCentre (layout::grid, layout::grid).toFloat();
-            // On the active (accent) tab the dot inverts so it stays visible.
-            g.setColour (powered ? (active ? theme.background : theme.accent) : (active ? theme.text : theme.secondary));
-            if (powered)
-                g.fillEllipse (dot);
-            else
-                g.drawEllipse (dot.reduced (0.5f), 1.0f);
-        }
-        g.setColour (active ? theme.background : theme.text);
-        g.setFont (laf.getFonts().mediumBold);
-        g.drawText (getButtonText(), area.withTrimmedLeft (showDot ? layout::grid : 0),
-                    juce::Justification::centred, false);
+        label.reduce (2, 0);
+        if (active || highlighted)
+            laf.fillRounded (g, label, active ? theme.accent : theme.surface);
+        g.setColour (active ? theme.onAccent : (powered || highlighted ? theme.text : theme.secondary));
+        g.setFont (laf.getFonts().smallBold);
+        g.drawText (getButtonText(), label, juce::Justification::centred, false);
     }
 
 private:
-    const bool showDot;
+    const Place place;
     bool powered = false;
 };
 

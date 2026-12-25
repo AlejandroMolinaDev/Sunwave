@@ -5,7 +5,7 @@
 namespace sunwave::ui
 {
 
-/** Detail control: flat disc, notch and thin arc. */
+/** Detail control: a knob as large as its cell allows. */
 class ValueKnob final : public ValueControl
 {
 public:
@@ -19,7 +19,8 @@ public:
         auto r = getLocalBounds();
         labelArea = r.removeFromTop (layout::grid * 2);
         valueArea = r.removeFromBottom (layout::grid * 2 + 4);
-        slider.setBounds (r.withSizeKeepingCentre (r.getHeight(), r.getHeight()));
+        const int size = juce::jmin (r.getHeight(), r.getWidth(), layout::grid * 9 + 4);
+        slider.setBounds (r.withSizeKeepingCentre (size, size));
     }
 };
 

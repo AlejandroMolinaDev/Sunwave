@@ -30,9 +30,9 @@ namespace sunwave
 {
 
 /**
- * The editor (SPEC 11.2). Left: the six macro sliders, SOURCE, SCENE, KEY with Listen, the SYNC
- * readout and the meters. Right: eight tabs in two rows, the page of the chosen module and the
- * preset bar. Foot: contextual description. Everything is laid out at the base size inside
+ * The editor (SPEC 11, D-037). Header: name, preset bar and theme. Left card: the two macros and
+ * the main sliders, SOURCE, SCENE, KEY with Listen, levels and the SYNC readout. Right card: the
+ * eight modules in signal order and the page of the chosen one. Foot: contextual description. Everything is laid out at the base size inside
  * `content`, which is scaled with a transform, so it stays sharp from 75 to 200 %.
  */
 class SunwaveEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -60,12 +60,18 @@ private:
     class Content final : public juce::Component
     {
     public:
-        explicit Content (SunwaveEditor& o) : owner (o) {}
+        explicit Content (SunwaveEditor& o);
         void paint (juce::Graphics&) override;
         void resized() override;
+        std::array<juce::Rectangle<int>, 2> cards() const { return { leftCard, rightCard }; }
 
     private:
         SunwaveEditor& owner;
+        juce::Path sun, waves;             // the mark beside the name
+        juce::Rectangle<int> leftCard, rightCard;
+        std::array<juce::Rectangle<int>, 4> filledByChildren;   // opaque children: tabs, page, meters
+        std::array<juce::Rectangle<int>, 4> dividers;
+        const juce::String version;
     };
 
     /** SYNC: tempo, transport and TIDE's light; opens the HOST page. */
@@ -82,6 +88,9 @@ private:
         double bpm = 0.0;
         bool playing = false;
         int light = -1;
+        juce::String tempo { "0.0 BPM" };
+
+        juce::Rectangle<int> dotArea() const { return getLocalBounds().removeFromRight (ui::layout::grid * 4).withSizeKeepingCentre (10, 10); }
     };
 
     /** Raw values behind each host-info row: a row is re-formatted only when they change. */

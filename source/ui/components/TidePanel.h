@@ -5,11 +5,14 @@
 #include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
+#include "ui/components/PanelLayout.h"
 #include "ui/components/Text.h"
 #include "ui/components/TideScope.h"
 #include "ui/components/ValueKnob.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
+
+#include <array>
 
 namespace sunwave::ui
 {
@@ -21,7 +24,7 @@ public:
     explicit TidePanel (SunwaveAudioProcessor& p)
         : processor (p),
           power (p.getState(), params::id::tideOn, "TIDE",
-                 utf8 ("TIDE: enciende o apaga el movimiento al tempo. Act\xc3\xadvalo para que un pad respire con el dembow o un pluck se abra en cada comp\xc3\xa1s.")),
+                 utf8 ("TIDE: enciende o apaga el movimiento al tempo. Act\xc3\xadvalo para que un pad respire con el dembow o un pluck se abra en cada comp\xc3\xa1s."), ButtonRole::power),
           shape (p.getState(), params::id::tideShape, "Shape",
                  utf8 ("SHAPE: forma del movimiento. Sine y Triangle son suaves; Swell sube lento y rompe como una ola; Dembow marca el 3-3-2; Random nunca se repite igual en la canci\xc3\xb3n.")),
           sync (p.getState(), params::id::tideSync, "SYNC",
@@ -81,42 +84,38 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& theme = static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme();
-        g.fillAll (theme.background);
-        g.setColour (theme.surface.interpolatedWith (theme.accent, static_cast<float> (level) / 32.0f));
-        g.fillEllipse (light.toFloat());
+        g.fillAll (theme.panel);
+        if (const ScopedClip clip (g, light); clip)
+        {
+            g.setColour (theme.surface.interpolatedWith (theme.accent, static_cast<float> (level) / 32.0f));
+            g.fillEllipse (light.toFloat());
+        }
+        g.setColour (theme.line);
+        for (const int y : dividers)
+            g.fillRect (0, y, getWidth(), 1);
     }
 
     void resized() override
     {
+        // Three rows, in the order you would think of it: how it moves, what it moves, the filter.
         constexpr int grid = layout::grid;
         auto r = getLocalBounds();
-        const int columnW = r.getWidth() / 4;
-        auto top = r.removeFromTop (grid * 6);
-        power.setBounds (top.removeFromLeft (grid * 9).withTrimmedTop (grid * 2));
-        light = top.removeFromLeft (grid * 4).withTrimmedTop (grid * 2).withSizeKeepingCentre (grid * 2, grid * 2);
-        sync.setBounds (top.removeFromRight (grid * 9).withTrimmedTop (grid * 2));
-        top.removeFromRight (grid);
-        shape.setBounds (top.removeFromRight (grid * 16));
-        r.removeFromTop (grid / 2);
-        scope.setBounds (r.removeFromTop (grid * 7));
+        auto top = panel::buttonIn (r.removeFromTop (panel::headerHeight));
+        power.setBounds (top.removeFromLeft (panel::powerWidth));
+        light = top.removeFromLeft (grid * 4).withSizeKeepingCentre (grid + 4, grid + 4);
+        sync.setBounds (top.removeFromRight (grid * 8));
         r.removeFromTop (grid);
+        scope.setBounds (r.removeFromTop (grid * 9 + 4));
 
-        constexpr int rowH = grid * 10;
-        auto placeRow = [&r, columnW] (std::initializer_list<juce::Component*> row)
-        {
-            auto area = r.removeFromTop (rowH);
-            for (auto* c : row)
-                c->setBounds (area.removeFromLeft (columnW));
-        };
-        rateHz.setBounds (r.withSize (columnW, rowH));
-        placeRow ({ &rate, &swing, &volume, &pan });
-        rate.setBounds (rate.getBounds().withSizeKeepingCentre (columnW - grid, grid * 6));
-        placeRow ({ &filter, &cutoff, &reso, &wave });
-        auto bottom = r.removeFromTop (rowH);
-        depth.setBounds (bottom.removeFromRight (columnW));
-        bottom = bottom.withSizeKeepingCentre (bottom.getWidth(), grid * 6);
-        type.setBounds (bottom.removeFromLeft (columnW + grid * 2));
-        slope.setBounds (bottom.removeFromLeft (columnW));
+        constexpr int rowH = grid * 10, gap = grid;
+        r.removeFromTop (gap);
+        const auto motion = r.removeFromTop (rowH);
+        panel::placeRow (motion, { &shape, &rate, &swing, &depth });
+        panel::placeRow (motion, { &shape, &rateHz, &swing, &depth });   // the same place, one at a time
+        dividers[0] = r.removeFromTop (gap).getCentreY();
+        panel::placeRow (r.removeFromTop (rowH), { &volume, &pan, &filter, &wave });
+        dividers[1] = r.removeFromTop (gap).getCentreY();
+        panel::placeRow (r.removeFromTop (rowH), { &cutoff, &reso, &type, &slope });
     }
 
 private:
@@ -131,6 +130,7 @@ private:
     std::atomic<float>* onParam = nullptr;
     TideScope scope;
     juce::Rectangle<int> light;
+    std::array<int, 2> dividers {};
     int level = 0;   // light brightness, 0 .. 32
 };
 

@@ -7,12 +7,12 @@
 namespace sunwave::ui
 {
 
-/** A toggle button bound to a bool parameter (drawn by SunwaveLookAndFeel). */
+/** A toggle button bound to a bool parameter: the power switch of a module, or an option. */
 class FlatToggle final : public juce::ToggleButton
 {
 public:
-    FlatToggle (juce::AudioProcessorValueTreeState& s, const juce::String& id, const juce::String& title, const juce::String& tooltipEs)
-        : juce::ToggleButton (title), state (s), paramId (id), attachment (s, id, *this)
+    FlatToggle (juce::AudioProcessorValueTreeState& s, const juce::String& id, const juce::String& title, const juce::String& tooltipEs, ButtonRole buttonRole = ButtonRole::option)
+        : juce::ToggleButton (title), state (s), paramId (id), role (buttonRole), attachment (s, id, *this)
     {
         setTooltip (tooltipEs);
     }
@@ -32,14 +32,15 @@ public:
 
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
     {
-        juce::ToggleButton::paintButton (g, highlighted, down);
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
-        drawControlMark (g, state, paramId, { 4.0f, 3.0f }, laf, getToggleState() ? laf.getTheme().background : laf.getTheme().accent);
+        laf.drawSwitch (g, *this, role, highlighted, down);
+        drawControlMark (g, state, paramId, { 5.0f, 2.0f }, laf, getToggleState() && role == ButtonRole::power ? laf.getTheme().onAccent : laf.getTheme().accentInk);
     }
 
 private:
     juce::AudioProcessorValueTreeState& state;
     const juce::String paramId;
+    const ButtonRole role;
     juce::AudioProcessorValueTreeState::ButtonAttachment attachment;
 };
 

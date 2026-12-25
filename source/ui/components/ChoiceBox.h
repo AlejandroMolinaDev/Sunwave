@@ -63,7 +63,7 @@ public:
     {
         juce::ComboBox::paint (g);
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
-        drawControlMark (g, state, paramId, { static_cast<float> (getWidth()) - (processorOf (state).isLearning (paramId) ? 34.0f : 11.0f), 2.0f }, laf, laf.getTheme().accent);
+        drawControlMark (g, state, paramId, { static_cast<float> (getWidth()) - (processorOf (state).isLearning (paramId) ? 34.0f : 11.0f), 2.0f }, laf, laf.getTheme().accentInk);
     }
 
 private:
@@ -79,7 +79,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
 };
 
-/** Flat drop-down for a choice parameter, with its label on top like the knobs. */
+/** Drop-down for a choice parameter, with its label on top like the knobs. */
 class ChoiceBox final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -99,17 +99,27 @@ public:
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
         g.setColour (laf.getTheme().secondary);
         g.setFont (laf.getFonts().smallBold);
-        g.drawText (caption, getLocalBounds().removeFromTop (layout::grid * 2), juce::Justification::centred, false);
+        g.drawText (caption, labelArea, juce::Justification::centred, false);
     }
 
     void resized() override
     {
-        box.setBounds (getLocalBounds().withTrimmedTop (layout::grid * 2).removeFromTop (layout::grid * 4).reduced (layout::grid / 2, 0));
+        // Alone, the menu hangs from its label; in a row of knobs it lines up with their centres,
+        // and in a tall row the label comes down with it.
+        auto r = getLocalBounds();
+        labelArea = r.removeFromTop (layout::grid * 2);
+        r.reduce (layout::grid / 2, 0);
+        if (r.getHeight() > layout::grid * 6)
+            r.removeFromBottom (layout::grid * 2 + 4);
+        box.setBounds (r.withSizeKeepingCentre (r.getWidth(), layout::grid * 4));
+        if (box.getY() > layout::grid * 4)
+            labelArea.setY (box.getY() - layout::grid * 2 - 4);
     }
 
 private:
     ParamComboBox box;
     juce::String caption;
+    juce::Rectangle<int> labelArea;
 };
 
 } // namespace sunwave::ui

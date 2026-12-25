@@ -5,6 +5,7 @@
 #include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
+#include "ui/components/PanelLayout.h"
 #include "ui/components/Text.h"
 #include "ui/components/ValueKnob.h"
 
@@ -19,7 +20,7 @@ class BreezePanel final : public juce::Component
 public:
     explicit BreezePanel (SunwaveAudioProcessor& p)
         : power (p.getState(), params::id::breezeOn, "BREEZE",
-                 utf8 ("BREEZE: enciende o apaga el ensemble y la cinta. Act\xc3\xadvalo para que un pad, un piano el\xc3\xa9" "ctrico o un pluck tropical suene ancho y vivo; apagado no gasta CPU.")),
+                 utf8 ("BREEZE: enciende o apaga el ensemble y la cinta. Act\xc3\xadvalo para que un pad, un piano el\xc3\xa9" "ctrico o un pluck tropical suene ancho y vivo; apagado no gasta CPU."), ButtonRole::power),
           voices (p.getState(), params::id::breezeVoices, "Voices",
                   utf8 ("VOICES: cu\xc3\xa1ntas copias suenan (2, 3 o 4). 2 es sutil para plucks de dembow; 4 llena los pads del coro.")),
           rate (p.getState(), params::id::breezeRate, "Rate",
@@ -45,10 +46,11 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
-        g.fillAll (laf.getTheme().background);
-        g.setColour (laf.getTheme().surface);
+        const auto& theme = laf.getTheme();
+        g.fillAll (theme.panel);
+        g.setColour (theme.line);
         g.fillRect (swayTitle.withHeight (1));
-        g.setColour (laf.getTheme().text);
+        g.setColour (theme.secondary);
         g.setFont (laf.getFonts().mediumBold);
         g.drawText ("SWAY", swayTitle, juce::Justification::bottomLeft, false);
     }
@@ -57,22 +59,14 @@ public:
     {
         constexpr int grid = layout::grid;
         auto r = getLocalBounds();
-        const int columnW = r.getWidth() / 4;
-        auto placeRow = [&r, columnW] (std::initializer_list<juce::Component*> row, int height)
-        {
-            auto area = r.removeFromTop (height);
-            for (auto* c : row)
-                c->setBounds (area.removeFromLeft (columnW));
-            r.removeFromTop (grid);
-        };
-        auto top = r.removeFromTop (grid * 6);
-        power.setBounds (top.removeFromLeft (grid * 11).withTrimmedTop (grid * 2));
-        voices.setBounds (top.removeFromRight (columnW));
+        auto top = r.removeFromTop (panel::headerHeight);
+        power.setBounds (panel::buttonIn (top.removeFromLeft (panel::powerWidth)));
+        voices.setBounds (top.removeFromRight (grid * 12));
         r.removeFromTop (grid * 2);
-        placeRow ({ &rate, &depth, &spread, &mix }, grid * 12);
+        panel::placeRow (r.removeFromTop (panel::bigRow), { &rate, &depth, &spread, &mix });
+        r.removeFromTop (grid * 2);
         swayTitle = r.removeFromTop (grid * 4);
-        r.removeFromTop (grid);
-        placeRow ({ &wow, &wowRate, &flutter }, grid * 12);
+        panel::placeRow (r.removeFromTop (panel::bigRow), { &wow, &wowRate, &flutter });
     }
 
 private:

@@ -5,6 +5,7 @@
 #include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
+#include "ui/components/PanelLayout.h"
 #include "ui/components/Text.h"
 #include "ui/components/ValueKnob.h"
 
@@ -20,7 +21,7 @@ public:
     explicit ShorePanel (SunwaveAudioProcessor& p)
         : processor (p),
           power (p.getState(), params::id::shoreOn, "SHORE",
-                 utf8 ("SHORE: enciende o apaga la reverb. Al apagarla, la cola que suena termina sola. Act\xc3\xadvala para poner tu synth en un lugar.")),
+                 utf8 ("SHORE: enciende o apaga la reverb. Al apagarla, la cola que suena termina sola. Act\xc3\xadvala para poner tu synth en un lugar."), ButtonRole::power),
           space (p.getState(), params::id::shoreSpace, "Space",
                  utf8 ("SPACE: Open Air es una playa abierta, difusa y sin eco de cuarto; Cabana es madera c\xc3\xa1lida y corta; Cove es una cueva larga y oscura; Plate es brillante y suave.")),
           decay (p.getState(), params::id::shoreDecay, "Decay",
@@ -47,36 +48,30 @@ public:
     /** Editor timer, only while this tab is visible. */
     void refresh()
     {
-        preMs.setVisible (processor.getState().getRawParameterValue (params::id::shorePreDelaySync)->load() < 0.5f);
+        const bool free = processor.getState().getRawParameterValue (params::id::shorePreDelaySync)->load() < 0.5f;
+        if (free == preMs.isVisible())
+            return;
+        preMs.setVisible (free);
     }
 
     void paint (juce::Graphics& g) override
     {
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
-        g.fillAll (laf.getTheme().background);
+        g.fillAll (laf.getTheme().panel);
     }
 
     void resized() override
     {
         constexpr int grid = layout::grid;
         auto r = getLocalBounds();
-        const int columnW = r.getWidth() / 4;
-        auto top = r.removeFromTop (grid * 6);
-        power.setBounds (top.removeFromLeft (grid * 11).withTrimmedTop (grid * 2));
-        r.removeFromTop (grid * 2);
-        space.setBounds (top.removeFromRight (grid * 20));
-        {
-            auto row = r.removeFromTop (grid * 12);
-            decay.setBounds (row.removeFromLeft (columnW));
-            size.setBounds (row.removeFromLeft (columnW));
-            damping.setBounds (row.removeFromLeft (columnW));
-            duck.setBounds (row.removeFromLeft (columnW));
-        }
-        r.removeFromTop (grid * 2);
-        auto row = r.removeFromTop (grid * 12);
-        preSync.setBounds (row.removeFromLeft (columnW).withSizeKeepingCentre (columnW - grid, grid * 6));
-        preMs.setBounds (row.removeFromLeft (columnW));
-        mix.setBounds (row.removeFromRight (columnW));
+        auto top = r.removeFromTop (panel::headerHeight);
+        power.setBounds (panel::buttonIn (top.removeFromLeft (panel::powerWidth)));
+        space.setBounds (top.removeFromRight (grid * 18));
+        r.removeFromTop (grid * 3);
+        panel::placeRow (r.removeFromTop (panel::bigRow), { &decay, &size, &damping });
+        r.removeFromTop (grid * 3);
+        // The gap of the hidden "Pre-delay ms" stays: no knob moves while the window is in use.
+        panel::placeRow (r.removeFromTop (panel::bigRow), { &preSync, &preMs, &duck, &mix });
     }
 
 private:

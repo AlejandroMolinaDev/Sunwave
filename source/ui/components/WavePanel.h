@@ -6,6 +6,7 @@
 #include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
 #include "ui/components/OversamplingSelector.h"
+#include "ui/components/PanelLayout.h"
 #include "ui/components/Text.h"
 #include "ui/components/ValueKnob.h"
 #include "ui/components/WaveScope.h"
@@ -23,7 +24,7 @@ class WavePanel final : public juce::Component
 public:
     explicit WavePanel (SunwaveAudioProcessor& p)
         : power (p.getState(), params::id::waveOn, "WAVE",
-                 utf8 ("WAVE: enciende o apaga el saturador (apagado no gasta CPU). Act\xc3\xadvalo para dar cuerpo y brillo a plucks, leads y bajos de reggaet\xc3\xb3n o tropical house.")),
+                 utf8 ("WAVE: enciende o apaga el saturador (apagado no gasta CPU). Act\xc3\xadvalo para dar cuerpo y brillo a plucks, leads y bajos de reggaet\xc3\xb3n o tropical house."), ButtonRole::power),
           autoGain (p.getState(), params::id::waveAutoGain, "AUTO-GAIN",
                     utf8 ("AUTO-GAIN: compensa el volumen que a\xc3\xb1" "ade el saturador. D\xc3\xa9jalo activo para comparar el sonido sin enga\xc3\xb1" "arte; ap\xc3\xa1galo si quieres que el drive tambi\xc3\xa9n empuje el nivel en el drop.")),
           curve (p.getState(), params::id::waveCurve),
@@ -61,32 +62,25 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme().background);
+        g.fillAll (static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme().panel);
     }
 
     void resized() override
     {
         constexpr int grid = layout::grid;
         auto r = getLocalBounds();
-        auto top = r.removeFromTop (grid * 4);
-        power.setBounds (top.removeFromLeft (grid * 10));
+        auto top = panel::buttonIn (r.removeFromTop (panel::headerHeight));
+        power.setBounds (top.removeFromLeft (panel::powerWidth));
         top.removeFromLeft (grid);
-        curve.setBounds (top.removeFromLeft (grid * 15));
-        top.removeFromLeft (grid);
-        autoGain.setBounds (top.removeFromRight (grid * 13));
+        curve.setBounds (top.removeFromLeft (grid * 14));
+        autoGain.setBounds (top.removeFromRight (grid * 14));
         top.removeFromRight (grid);
         oversampling.setBounds (top.removeFromRight (grid * 10));
 
-        r.removeFromTop (grid);
-        scope.setBounds (r.removeFromTop (grid * 16));
-        r.removeFromTop (grid);
-
-        const int columnW = r.getWidth() / 4;
-        auto row = r.removeFromTop (grid * 10);
-        for (auto* knob : { &drive, &symmetry, &tone, &morph })
-            knob->setBounds (row.removeFromLeft (columnW));
-        r.removeFromTop (grid);
-        mix.setBounds (r.removeFromTop (grid * 10).removeFromLeft (columnW));
+        r.removeFromTop (grid * 2);
+        panel::placeRow (r.removeFromBottom (grid * 16), { &drive, &symmetry, &tone, &morph, &mix });
+        r.removeFromBottom (grid * 2);
+        scope.setBounds (r);
     }
 
 private:

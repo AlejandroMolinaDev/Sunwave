@@ -9,7 +9,7 @@
 namespace sunwave::ui
 {
 
-/** Flat label/value table (phase 1: host sync, MIDI and audio readouts). */
+/** Label/value table (phase 1: host sync, MIDI and audio readouts). */
 class HostInfoPanel final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -47,8 +47,8 @@ public:
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
         const auto& theme = laf.getTheme();
         const auto& fonts = laf.getFonts();
-        g.setColour (theme.surface);
-        g.fillRect (getLocalBounds());
+        g.fillAll (theme.panel);
+        laf.fillRounded (g, getLocalBounds(), theme.surface);
 
         const int labelW = layout::grid * 13;
         for (size_t i = 0; i < numRows; ++i)
@@ -85,7 +85,7 @@ private:
     juce::Rectangle<int> rowBounds (size_t index) const
     {
         const int rowH = layout::grid * 4;
-        return getLocalBounds().reduced (layout::grid * 2, layout::grid)
+        return getLocalBounds().reduced (layout::grid * 2, layout::grid * 2)
             .withTrimmedTop (static_cast<int> (index) * rowH)
             .withHeight (rowH);
     }

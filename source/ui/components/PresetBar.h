@@ -11,7 +11,7 @@
 namespace sunwave::ui
 {
 
-/** Flat button showing one drawn symbol. */
+/** Button showing one drawn symbol. */
 class IconButton final : public juce::Button
 {
 public:
@@ -27,30 +27,38 @@ public:
 
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
     {
-        const auto& theme = static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme();
-        g.fillAll (theme.surface);
-        const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (18.0f, 18.0f);
+        const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
+        const auto& theme = laf.getTheme();
+        laf.fillRounded (g, getLocalBounds(), isEnabled() && (highlighted || down) ? theme.panel : theme.surface);
         g.setColour (! isEnabled() ? theme.secondary : (down || highlighted || getToggleState() ? theme.accent : theme.text));
+        g.fillPath (icon == Icon::star && ! getToggleState() ? hollow : solid);
+    }
+
+    void resized() override
+    {
+        const auto r = getLocalBounds().toFloat().withSizeKeepingCentre (18.0f, 18.0f);
+        solid.clear();
+        hollow.clear();
         if (icon == Icon::star)
         {
-            const auto p = star (r);
-            if (getToggleState())
-                g.fillPath (p);
-            else
-                g.strokePath (p, juce::PathStrokeType (1.5f));
+            solid = star (r);
+            juce::PathStrokeType (1.5f).createStrokedPath (hollow, solid);
             return;
         }
         const float s = icon == Icon::next ? 1.0f : -1.0f;
-        juce::Path p;
-        p.addTriangle (r.getCentreX() - 5.0f * s, r.getCentreY() - 7.0f, r.getCentreX() - 5.0f * s, r.getCentreY() + 7.0f, r.getCentreX() + 7.0f * s, r.getCentreY());
-        g.fillPath (p);
+        juce::Path arrow;
+        arrow.startNewSubPath (r.getCentreX() - 2.5f * s, r.getCentreY() - 5.0f);
+        arrow.lineTo (r.getCentreX() + 2.5f * s, r.getCentreY());
+        arrow.lineTo (r.getCentreX() - 2.5f * s, r.getCentreY() + 5.0f);
+        juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (solid, arrow);
     }
 
 private:
     const Icon icon;
+    juce::Path solid, hollow;
 };
 
-/** Foot of the right column: favourite, preset name (opens the browser), previous / next, A/B. */
+/** Centre of the header: favourite, previous / next around the preset name (opens the browser), A/B. */
 class PresetBar final : public juce::Component
 {
 public:
@@ -102,9 +110,9 @@ public:
         r.removeFromLeft (gap);
         ab.setBounds (r.removeFromRight (r.getHeight()));
         r.removeFromRight (gap);
+        previous.setBounds (r.removeFromLeft (r.getHeight()));
+        r.removeFromLeft (gap);
         next.setBounds (r.removeFromRight (r.getHeight()));
-        r.removeFromRight (gap);
-        previous.setBounds (r.removeFromRight (r.getHeight()));
         r.removeFromRight (gap);
         name.setBounds (r);
     }

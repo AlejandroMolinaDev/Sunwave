@@ -55,8 +55,10 @@ Con eso ya tienes un sonido terminado. Lo demás es ajuste fino.
 | SYNC | Tempo que llega del DAW. Púlsalo para ver posición, MIDI, audio y latencia |
 | INPUT, OUTPUT | Ganancias. El cuadro rojo del medidor avisa de clip |
 
-**Derecha: el detalle.** Hay ocho pestañas, una por módulo. El punto de cada pestaña indica si
-está encendido. Abajo está la barra de presets.
+**Derecha: el detalle.** Hay ocho pestañas, una por módulo, en el orden en que pasa el sonido. El
+punto de cada una está relleno si el módulo está encendido.
+
+**Arriba, en el centro: los presets.** Estrella de favorito, flechas, nombre y A/B.
 
 **Gestos**
 

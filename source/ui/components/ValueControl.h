@@ -2,55 +2,14 @@
 
 #include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/ControlMenu.h"
+#include "ui/components/ParamSlider.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <memory>
-#include <optional>
 
 namespace sunwave::ui
 {
-
-/**
- * Slider with the mouse behaviour of the SPEC (11.4): relative drag, Shift or Cmd for fine
- * adjustment (it can be pressed half-way), wheel, double-click for the default, right-click menu.
- */
-class ParamSlider final : public juce::Slider
-{
-public:
-    std::function<void()> onMenu;
-
-    void mouseDown (const juce::MouseEvent& e) override
-    {
-        if (e.mods.isPopupMenu())
-        {
-            if (onMenu)
-                onMenu();
-            return;
-        }
-        last = e.getPosition();
-        proportion = valueToProportionOfLength (getValue());
-        gesture.emplace (*this);
-    }
-    void mouseDrag (const juce::MouseEvent& e) override
-    {
-        if (! gesture.has_value())
-            return;
-        const auto now = e.getPosition();
-        const int moved = (last.y - now.y) + (isRotary() ? now.x - last.x : 0);
-        last = now;
-        const double travel = isRotary() ? 200.0 : juce::jmax (80, getHeight());
-        const bool fine = e.mods.isShiftDown() || e.mods.isCommandDown();
-        proportion = juce::jlimit (0.0, 1.0, proportion + moved / travel * (fine ? 0.1 : 1.0));
-        setValue (proportionOfLengthToValue (proportion), juce::sendNotificationSync);
-    }
-    void mouseUp (const juce::MouseEvent&) override { gesture.reset(); }
-
-private:
-    juce::Point<int> last;
-    double proportion = 0.0;   // unrounded, so slow drags are not lost to the parameter's step
-    std::optional<ScopedDragNotification> gesture;
-};
 
 /**
  * One parameter: label on top (small capitals, with a mark when locked), the control, and the
@@ -74,7 +33,9 @@ public:
         addAndMakeVisible (slider);
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
         slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
-        slider.onValueChange = [this] { repaint (valueArea); };
+        slider.onValueChange = [this] { showValue(); };
+        slider.onDragStart = slider.onDragEnd = [this] { repaint (valueArea); };
+        showValue();
     }
 
     void paint (juce::Graphics& g) override
@@ -84,18 +45,23 @@ public:
         auto& processor = processorOf (state);
         const bool learning = processor.isLearning (paramId);
 
-        g.setFont (laf.getFonts().smallBold);
-        g.setColour (learning ? theme.accent : theme.secondary);
-        g.drawText (learning ? juce::String ("MIDI...") : caption, labelArea, juce::Justification::centred, false);
-        if (! learning)   // a small padlock beside the label
+        if (g.clipRegionIntersects (labelArea))
         {
-            const float w = juce::GlyphArrangement::getStringWidth (laf.getFonts().smallBold, caption);
-            drawControlMark (g, state, paramId, { static_cast<float> (labelArea.getCentreX()) - 0.5f * w - 12.0f, static_cast<float> (labelArea.getCentreY()) - 6.0f }, laf, theme.accent);
+            g.setFont (laf.getFonts().smallBold);
+            g.setColour (learning ? theme.accentInk : theme.secondary);
+            g.drawText (learning ? juce::String ("MIDI...") : caption, labelArea, juce::Justification::centred, false);
+            if (! learning && processor.getLocks().contains (paramId))   // a small padlock beside the label
+            {
+                const float w = juce::GlyphArrangement::getStringWidth (laf.getFonts().smallBold, caption);
+                drawControlMark (g, state, paramId, { static_cast<float> (labelArea.getCentreX()) - 0.5f * w - 12.0f, static_cast<float> (labelArea.getCentreY()) - 6.0f }, laf, theme.accentInk);
+            }
         }
-        g.setColour (theme.text);
-        g.setFont (laf.getFonts().mediumBold);
-        if (editor == nullptr)
-            g.drawText (slider.getTextFromValue (slider.getValue()), valueArea, juce::Justification::centred, false);
+        if (editor == nullptr && g.clipRegionIntersects (valueArea))
+        {
+            g.setColour (slider.isDragging() ? theme.accentInk : theme.text);
+            g.setFont (laf.getFonts().mediumBold);
+            g.drawText (valueText, valueArea, juce::Justification::centred, false);
+        }
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -133,6 +99,16 @@ protected:
     juce::Rectangle<int> labelArea, valueArea;
 
 private:
+    /** Writes the number again only when it reads differently. */
+    void showValue()
+    {
+        const auto text = slider.getTextFromValue (slider.getValue());
+        if (text == valueText)
+            return;
+        valueText = text;
+        repaint (valueArea);
+    }
+
     void showMenu()
     {
         showControlMenu (state, paramId, *this, [this] { typeValue(); }, [this] { repaint(); });
@@ -156,7 +132,7 @@ private:
         repaint();
     }
 
-    juce::String caption;
+    juce::String caption, valueText;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     std::unique_ptr<juce::TextEditor> editor;
 };

@@ -5,6 +5,7 @@
 #include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
+#include "ui/components/PanelLayout.h"
 #include "ui/components/Text.h"
 #include "ui/components/ValueKnob.h"
 
@@ -20,7 +21,7 @@ public:
     explicit IslandPanel (SunwaveAudioProcessor& p)
         : processor (p),
           power (p.getState(), params::id::islandOn, "ISLAND",
-                 utf8 ("ISLAND: enciende o apaga los resonadores tropicales. Act\xc3\xadvalo para que un pluck suene a steel pan, marimba, kalimba o bamb\xc3\xba; apagado no gasta CPU.")),
+                 utf8 ("ISLAND: enciende o apaga los resonadores tropicales. Act\xc3\xadvalo para que un pluck suene a steel pan, marimba, kalimba o bamb\xc3\xba; apagado no gasta CPU."), ButtonRole::power),
           model (p.getState(), params::id::islandModel, "Model",
                  utf8 ("MODEL: Steel es brillante y met\xc3\xa1lico; Marimba es madera redonda; Kalimba es dulce y delicada; Bamboo es hueco y percusivo.")),
           excite (p.getState(), params::id::islandExcite, "Excite",
@@ -64,39 +65,35 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
-        g.fillAll (laf.getTheme().background);
-        g.setColour (laf.getTheme().secondary);
+        g.fillAll (laf.getTheme().panel);
+        const ScopedClip clip (g, notesArea);
+        if (! clip)
+            return;
+        laf.fillRounded (g, notesArea, laf.getTheme().screen);   // what is sounding, like a display
+        auto line = notesArea.reduced (layout::grid * 2, 0);
+        g.setColour (laf.getTheme().screenText);
         g.setFont (laf.getFonts().smallBold);
-        g.drawText ("NOTES", notesArea.withHeight (layout::grid * 2), juce::Justification::centred, false);
-        g.setColour (laf.getTheme().text);
+        g.drawText ("NOTES", line.removeFromLeft (layout::grid * 8), juce::Justification::centredLeft, false);
+        g.setColour (laf.getTheme().trace);
         g.setFont (laf.getFonts().mediumBold);
-        g.drawText (notes.isEmpty() ? juce::String ("-") : notes, notesArea.withTrimmedTop (layout::grid * 3), juce::Justification::centred, true);
+        g.drawText (notes.isEmpty() ? juce::String ("-") : notes, line, juce::Justification::centredLeft, true);
     }
 
     void resized() override
     {
         constexpr int grid = layout::grid;
         auto r = getLocalBounds();
-        const int columnW = r.getWidth() / 4;
-        auto top = r.removeFromTop (grid * 6);
-        power.setBounds (top.removeFromLeft (grid * 11).withTrimmedTop (grid * 2));
-        r.removeFromTop (grid * 2);
-        hold.setBounds (top.removeFromRight (grid * 9).withTrimmedTop (grid * 2));
-        top.removeFromRight (grid);
+        auto top = r.removeFromTop (panel::headerHeight);
+        power.setBounds (panel::buttonIn (top.removeFromLeft (panel::powerWidth)));
+        hold.setBounds (panel::buttonIn (top.removeFromRight (grid * 9)));
+        top.removeFromRight (grid / 2);
         excite.setBounds (top.removeFromRight (grid * 17));
         model.setBounds (top.removeFromRight (grid * 14));
-        {
-            auto row = r.removeFromTop (grid * 12);
-            sensitivity.setBounds (row.removeFromLeft (columnW));
-            decay.setBounds (row.removeFromLeft (columnW));
-            brightness.setBounds (row.removeFromLeft (columnW));
-            spread.setBounds (row.removeFromLeft (columnW));
-        }
+        notesArea = r.removeFromBottom (grid * 5);
         r.removeFromTop (grid * 2);
-        auto row = r.removeFromTop (grid * 12);
-        octave.setBounds (row.removeFromLeft (columnW).withSizeKeepingCentre (columnW - grid * 2, grid * 6));
-        mix.setBounds (row.removeFromLeft (columnW));
-        notesArea = row.reduced (grid, grid * 3);
+        panel::placeRow (r.removeFromTop (panel::bigRow), { &sensitivity, &decay, &brightness });
+        r.removeFromTop (grid);
+        panel::placeRow (r.removeFromTop (panel::bigRow), { &spread, &octave, &mix });
     }
 
 private:

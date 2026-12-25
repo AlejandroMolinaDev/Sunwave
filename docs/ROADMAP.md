@@ -117,6 +117,14 @@
 - Sobremuestreo vectorizado, idéntico bit a bit. Tabla de CPU en D-036.
 - `DAW_MATRIX.md` y un paquete por sistema con todos los formatos.
 
+## Rediseño visual (después de la F9)
+- Interfaz nueva: dos tarjetas, presets en la cabecera, módulos en el orden de la señal, perillas
+  con arco y estados al pasar el mouse. Mismos controles y mismo audio (volcado idéntico).
+- Gasta menos que la anterior: tabla en D-037. Vista previa en `ui_preview.png`.
+- **Tests:** los medidores y las perillas repintan solo lo que se mueve, y nada en reposo.
+- **Revisión de cierre:** 0 bloqueantes, 2 importantes y 5 menores, corregidos o documentados. Comparó
+  el repintado parcial con el completo, píxel a píxel, en 28 combinaciones de tamaño y escala.
+
 ## Lo que falta
 - Probar en FL Studio (Windows y Mac): ver `TESTING_FL.md`.
 - Decidir si se publica una variante `aufx` para Logic (ver `DAW_MATRIX.md`).

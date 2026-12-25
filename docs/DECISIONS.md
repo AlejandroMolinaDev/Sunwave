@@ -574,3 +574,31 @@ subía hasta 18 dB al apagarlo), descuadraba el envío a SHORE y cortaba la cola
 - **Paquetes:** un zip por sistema con todos los formatos, el LEEME y la guía. Sin instaladores: eran
   opcionales, y sin certificado de firma Windows y macOS mostrarían avisos igualmente.
 - **Versión 0.9.0.** Pasa a 1.0 cuando el dueño confirme que funciona en FL Studio.
+
+## D-037 — Rediseño visual · después de la F9 · aceptada
+El dueño pidió una interfaz más cuidada, sin cambiar el audio ni los controles y sin gastar más.
+- **Dirección:** moderna y expresiva, con carácter de playa: fondo arena, dos tarjetas claras,
+  pantallas y perillas en azul petróleo y un solo acento coral. Sin texturas, sombras ni biseles.
+- **Jerarquía:** a la izquierda lo principal (macros, escena, tonalidad, niveles) y a la derecha el
+  módulo elegido. Los presets pasan a la cabecera.
+- **Cambia respecto al SPEC §11:** más tonos por tema que los cuatro originales, esquinas
+  redondeadas, las ocho pestañas en una fila en el orden de la señal y las cinco perillas de WAVE
+  en una línea.
+- **Vectores en vez de imágenes guardadas:** guardar la ventana como imagen costaría de 2 a 9 MB y se
+  vería borrosa en escalas intermedias.
+- **Costo medido** (CPU por fotograma en µs, mejor de tres pasadas alternadas, Linux):
+
+  | Caso | 1×: antes | 1×: ahora | 2×: antes | 2×: ahora |
+  |---|---|---|---|---|
+  | En reposo | 15 | 15 | 15 | 15 |
+  | Medidores | 51 | 29 | 85 | 31 |
+  | Medidores y visor de WAVE | 396 | 263 | 864 | 593 |
+  | TIDE sonando | 198 | 75 | 423 | 86 |
+  | Mover una perilla | 96 | 76 | 132 | 133 |
+  | Mover SUMMER | 78 | 74 | 157 | 155 |
+  | Cambiar de pestaña | 793 | 634 | 1496 | 1456 |
+  | Ventana completa | 2215 | 1872 | 4688 | 4297 |
+
+  Con la ventana quieta no se repinta nada. Memoria por ventana: 2847 KB (antes 2866).
+- **Límite de la medida:** es el dibujado por software de Linux. En Windows y macOS JUCE dibuja con
+  el sistema, así que allí las cifras serán otras.

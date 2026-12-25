@@ -5,6 +5,7 @@
 #include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
+#include "ui/components/PanelLayout.h"
 #include "ui/components/Text.h"
 #include "ui/components/ValueKnob.h"
 
@@ -20,7 +21,7 @@ public:
     explicit EchoPanel (SunwaveAudioProcessor& p)
         : processor (p),
           power (p.getState(), params::id::echoOn, "ECHO",
-                 utf8 ("ECHO: enciende o apaga el eco. Al apagarlo, las repeticiones que ya suenan terminan solas. Act\xc3\xadvalo para llenar los huecos de un pluck o un lead.")),
+                 utf8 ("ECHO: enciende o apaga el eco. Al apagarlo, las repeticiones que ya suenan terminan solas. Act\xc3\xadvalo para llenar los huecos de un pluck o un lead."), ButtonRole::power),
           mode (p.getState(), params::id::echoMode, "Mode",
                 utf8 ("MODE: Clean repite limpio; Tape oscurece y se mece como una cinta; Dub filtra, satura y a\xc3\xb1" "ade un toque de resorte, para ecos que se quedan flotando.")),
           sync (p.getState(), params::id::echoSync, "SYNC",
@@ -59,38 +60,26 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
-        g.fillAll (laf.getTheme().background);
+        g.fillAll (laf.getTheme().panel);
     }
 
     void resized() override
     {
         constexpr int grid = layout::grid;
         auto r = getLocalBounds();
-        const int columnW = r.getWidth() / 4;
-        auto top = r.removeFromTop (grid * 6);
-        power.setBounds (top.removeFromLeft (grid * 11).withTrimmedTop (grid * 2));
-        r.removeFromTop (grid * 2);
-        pingPong.setBounds (top.removeFromRight (grid * 13).withTrimmedTop (grid * 2));
+        auto top = r.removeFromTop (panel::headerHeight);
+        power.setBounds (panel::buttonIn (top.removeFromLeft (panel::powerWidth)));
+        pingPong.setBounds (panel::buttonIn (top.removeFromRight (grid * 13)));
         top.removeFromRight (grid);
-        sync.setBounds (top.removeFromRight (grid * 8).withTrimmedTop (grid * 2));
-        top.removeFromRight (grid);
+        sync.setBounds (panel::buttonIn (top.removeFromRight (grid * 8)));
+        top.removeFromRight (grid / 2);
         mode.setBounds (top.removeFromRight (grid * 13));
-        timeMs.setBounds (r.withSize (columnW, grid * 12));
-        time.setBounds (timeMs.getBounds().withSizeKeepingCentre (columnW - grid, grid * 6));
-        {
-            auto row = r.removeFromTop (grid * 12);
-            row.removeFromLeft (columnW);
-            feedback.setBounds (row.removeFromLeft (columnW));
-            tone.setBounds (row.removeFromLeft (columnW));
-            duck.setBounds (row.removeFromLeft (columnW));
-        }
-        r.removeFromTop (grid * 2);
-        {
-            auto row = r.removeFromTop (grid * 12);
-            send.setBounds (row.removeFromLeft (columnW));
-            mix.setBounds (row.removeFromLeft (columnW));
-        }
-        r.removeFromTop (grid * 2);
+        r.removeFromTop (grid * 3);
+        const auto first = r.removeFromTop (panel::bigRow);
+        panel::placeRow (first, { &time, &feedback, &tone });
+        panel::placeRow (first, { &timeMs, &feedback, &tone });   // the same place, one at a time
+        r.removeFromTop (grid * 3);
+        panel::placeRow (r.removeFromTop (panel::bigRow), { &duck, &send, &mix });
     }
 
 private:

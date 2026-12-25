@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/Text.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -27,6 +28,12 @@ public:
         fourTimes.setToggleState (! two, juce::dontSendNotification);
     }
 
+    void paint (juce::Graphics& g) override
+    {
+        const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
+        laf.fillRounded (g, getLocalBounds(), laf.getTheme().surface);
+    }
+
     void resized() override
     {
         auto r = getLocalBounds();
@@ -35,7 +42,16 @@ public:
     }
 
 private:
-    void setUp (juce::ToggleButton& button, int factor, const juce::String& tooltipEs)
+    struct Segment final : public juce::ToggleButton
+    {
+        using juce::ToggleButton::ToggleButton;
+        void paintButton (juce::Graphics& g, bool highlighted, bool down) override
+        {
+            static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).drawSwitch (g, *this, ButtonRole::segment, highlighted, down);
+        }
+    };
+
+    void setUp (Segment& button, int factor, const juce::String& tooltipEs)
     {
         button.setTooltip (tooltipEs);
         button.setRadioGroupId (1);
@@ -52,7 +68,7 @@ private:
     }
 
     SunwaveAudioProcessor& processor;
-    juce::ToggleButton twice { "2x" }, fourTimes { "4x" };
+    Segment twice { "2x" }, fourTimes { "4x" };
 };
 
 } // namespace sunwave::ui

@@ -5,6 +5,7 @@
 #include "ui/SunwaveLookAndFeel.h"
 #include "ui/components/ChoiceBox.h"
 #include "ui/components/FlatToggle.h"
+#include "ui/components/PanelLayout.h"
 #include "ui/components/Text.h"
 #include "ui/components/ValueKnob.h"
 
@@ -20,7 +21,7 @@ public:
     explicit SeaPanel (SunwaveAudioProcessor& p)
         : processor (p),
           power (p.getState(), params::id::seaOn, "SEA",
-                 utf8 ("SEA: enciende o apaga el mar y el viento generados. Act\xc3\xadvalo en intros, puentes y finales para situar el tema en la playa.")),
+                 utf8 ("SEA: enciende o apaga el mar y el viento generados. Act\xc3\xadvalo en intros, puentes y finales para situar el tema en la playa."), ButtonRole::power),
           sync (p.getState(), params::id::seaSync, "SYNC",
                 utf8 ("SYNC: las olas rompen justo en el comp\xc3\xa1s. Act\xc3\xadvalo si las olas forman parte del ritmo; ap\xc3\xa1galo para un mar natural.")),
           bars (p.getState(), params::id::seaBars, "Waves",
@@ -55,34 +56,22 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& laf = static_cast<SunwaveLookAndFeel&> (getLookAndFeel());
-        g.fillAll (laf.getTheme().background);
+        g.fillAll (laf.getTheme().panel);
     }
 
     void resized() override
     {
         constexpr int grid = layout::grid;
         auto r = getLocalBounds();
-        const int columnW = r.getWidth() / 4;
-        auto top = r.removeFromTop (grid * 6);
-        power.setBounds (top.removeFromLeft (grid * 11).withTrimmedTop (grid * 2));
-        r.removeFromTop (grid * 2);
-        sync.setBounds (top.removeFromRight (grid * 9).withTrimmedTop (grid * 2));
-        time.setBounds (r.withSize (columnW, grid * 12));
-        bars.setBounds (time.getBounds().withSizeKeepingCentre (columnW - grid, grid * 6));
-        {
-            auto row = r.removeFromTop (grid * 12);
-            row.removeFromLeft (columnW);
-            level.setBounds (row.removeFromLeft (columnW));
-            balance.setBounds (row.removeFromLeft (columnW));
-            distance.setBounds (row.removeFromLeft (columnW));
-        }
-        r.removeFromTop (grid * 2);
-        {
-            auto row = r.removeFromTop (grid * 12);
-            width.setBounds (row.removeFromLeft (columnW));
-            duck.setBounds (row.removeFromLeft (columnW));
-        }
-        r.removeFromTop (grid * 2);
+        auto top = r.removeFromTop (panel::headerHeight);
+        power.setBounds (panel::buttonIn (top.removeFromLeft (panel::powerWidth)));
+        sync.setBounds (panel::buttonIn (top.removeFromRight (grid * 8)));
+        r.removeFromTop (grid * 3);
+        const auto first = r.removeFromTop (panel::bigRow);
+        panel::placeRow (first, { &bars, &level, &balance });
+        panel::placeRow (first, { &time, &level, &balance });   // the same place, one at a time
+        r.removeFromTop (grid * 3);
+        panel::placeRow (r.removeFromTop (panel::bigRow), { &distance, &width, &duck });
     }
 
 private:

@@ -42,6 +42,8 @@ public:
         list.setRowHeight (layout::grid * 3 + 4);
         for (auto* c : std::initializer_list<juce::Component*> { &category, &search, &list, &nameField, &saveButton, &importButton, &exportButton, &deleteButton })
             addAndMakeVisible (c);
+        star = IconButton::star ({ -7.0f, -7.0f, 14.0f, 14.0f });
+        juce::PathStrokeType (1.0f).createStrokedPath (hollowStar, star);
         setOpaque (true);
     }
 
@@ -59,7 +61,7 @@ public:
 
     void lookAndFeelChanged() override { styleFields(); }
 
-    void paint (juce::Graphics& g) override { g.fillAll (static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme().background); }
+    void paint (juce::Graphics& g) override { g.fillAll (static_cast<SunwaveLookAndFeel&> (getLookAndFeel()).getTheme().panel); }
 
     void resized() override
     {
@@ -102,7 +104,7 @@ private:
         }
         search.setTextToShowWhenEmpty (juce::String ("Buscar..."), laf.getTheme().secondary);
         nameField.setTextToShowWhenEmpty (juce::String ("Nombre..."), laf.getTheme().secondary);
-        list.setColour (juce::ListBox::backgroundColourId, laf.getTheme().background);
+        list.setColour (juce::ListBox::backgroundColourId, laf.getTheme().panel);
     }
 
     void updateList()
@@ -132,22 +134,16 @@ private:
         const auto& e = entry (row);
         const bool playing = shown[static_cast<size_t> (row)] == presets.current();
         if (playing)
-            g.fillAll (theme.accent);
+            laf.fillRounded (g, juce::Rectangle<int> (width, height).reduced (0, 1).withTrimmedRight (layout::grid / 2), theme.accent, shape::small);
         auto r = juce::Rectangle<int> (width, height).reduced (layout::grid, 0);
-        const auto starArea = r.removeFromLeft (starWidth - layout::grid).toFloat().withSizeKeepingCentre (14.0f, 14.0f);
-        const auto starPath = IconButton::star (starArea.withX (static_cast<float> (layout::grid)));
-        g.setColour (playing ? theme.background : theme.accent);
-        if (presets.settings().isFavourite (e.name))
-            g.fillPath (starPath);
-        else
-        {
-            g.setColour (playing ? theme.background : theme.secondary);
-            g.strokePath (starPath, juce::PathStrokeType (1.0f));
-        }
-        g.setColour (playing ? theme.background : theme.secondary);
+        r.removeFromLeft (starWidth - layout::grid);
+        const bool favourite = presets.settings().isFavourite (e.name);
+        g.setColour (playing ? theme.onAccent : (favourite ? theme.accent : theme.secondary));
+        g.fillPath (favourite ? star : hollowStar, juce::AffineTransform::translation (static_cast<float> (layout::grid) + 7.0f, 0.5f * static_cast<float> (height)));
+        g.setColour (playing ? theme.onAccent : theme.secondary);
         g.setFont (laf.getFonts().smallBold);
         g.drawText (e.category, r.removeFromRight (layout::grid * 19), juce::Justification::centredRight, true);
-        g.setColour (playing ? theme.background : theme.text);
+        g.setColour (playing ? theme.onAccent : theme.text);
         g.setFont (laf.getFonts().mediumBold);
         g.drawText (e.name, r, juce::Justification::centredLeft, true);
     }
@@ -247,6 +243,7 @@ private:
     presets::PresetManager& presets;
     std::vector<int> shown;
     juce::String replacing;   // name waiting for the second press of SAVE
+    juce::Path star, hollowStar;   // of the rows, centred on 0, 0
     juce::ComboBox category;
     juce::TextEditor search, nameField;
     juce::ListBox list;
